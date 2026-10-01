@@ -1,0 +1,48 @@
+# ─── Embedding (local, no API key) ───────────────────────────────────────────
+# transformers MUST stay at 4.46.x — versions >=4.48 have a regression
+# that calls list_repo_templates() and 404s on sentence-transformer models.
+sentence-transformers==3.4.1
+transformers==4.46.3
+
+# ─── Web Framework ────────────────────────────────────────────────────────────
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+websockets==12.0
+httpx==0.27.0           # required by fastapi TestClient + async HTTP
+
+# ─── LLM + ASR — Gemini 2.5 Flash ────────────────────────────────────────────
+google-generativeai>=0.8.3
+python-dotenv==1.0.1
+
+# ─── OpenAI SDK removed — Gemini handles all LLM + ASR calls ─────────────────
+# openai==1.30.1   ← no longer needed
+python-pptx==0.6.23
+PyMuPDF==1.24.3
+pytesseract==0.3.10
+pdf2image==1.17.0
+Pillow==10.3.0          # required by pytesseract for image processing
+
+# ─── Vector Database ──────────────────────────────────────────────────────────
+chromadb==1.5.9
+
+# ─── Relational Database ──────────────────────────────────────────────────────
+asyncpg==0.29.0
+databases[asyncpg]==0.9.0
+SQLAlchemy==2.0.30
+psycopg2-binary==2.9.9  # sync driver used by SQLAlchemy engine for init_db()
+
+# ─── Google Sheets ingestion ─────────────────────────────────────────────────
+google-api-python-client==2.131.0
+google-auth==2.29.0
+google-auth-httplib2==0.2.0
+
+# ─── ASR — Gemini 2.5 Flash (already listed above, no duplicate needed) ───────
+
+# ─── Content-Sourcing APIs ────────────────────────────────────────────────────
+tavily-python==0.3.3
+requests==2.32.2
+
+# ─── Utilities ────────────────────────────────────────────────────────────────
+python-multipart==0.0.9
+aiofiles==23.2.1
+pydantic==2.7.1
