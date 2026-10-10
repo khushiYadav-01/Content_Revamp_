@@ -23,7 +23,7 @@ import tempfile
 from fastapi     import APIRouter, UploadFile, File, Form, HTTPException
 from app.live.asr_stream import transcribe_chunk
 
-router = APIRouter(prefix="/audio", tags=["audio"])
+router = APIRouter(prefix="/api/audio", tags=["audio"])
 
 
 @router.post("/transcribe")

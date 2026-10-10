@@ -6,16 +6,20 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // REST API: /api/... → http://localhost:8000/...
+      // REST API: /api/... → http://localhost:8000/api/...  (NO rewrite — keep /api prefix)
       "/api": {
         target:       "http://localhost:8000",
         changeOrigin: true,
-        rewrite:      (path) => path.replace(/^\/api/, ""),
       },
-      // WebSocket: /ws/... → ws://localhost:8000/ws/...
+      // Audio transcription: /audio/... → http://localhost:8000/audio/...
+      "/audio": {
+        target:       "http://localhost:8000",
+        changeOrigin: true,
+      },
+      // WebSocket v2: /ws/... → ws://localhost:8000/ws/...
       "/ws": {
         target:       "ws://localhost:8000",
-        ws:           true,          // ← required: tells Vite to proxy WS
+        ws:           true,
         changeOrigin: true,
       },
     },

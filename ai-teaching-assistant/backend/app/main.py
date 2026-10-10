@@ -1,201 +1,583 @@
 """
 app/main.py
 ────────────
-FastAPI application — entry point for the AI Teaching Assistant backend.
+Visual Scrapbook v2 — FastAPI application entry point.
 
-Provides:
-  WebSocket  /ws/live-class/{lecture_id}  — live classroom pipeline (Section 7.4)
-  REST POST  /feedback                    — teacher feedback logging (Section 9)
-  REST GET   /health                      — simple health check
-  REST GET   /concept/{concept_id}        — fetch concept details from Postgres
-  REST POST  /prep/upload                 — trigger offline prep pipeline via API
+REST endpoints:
+  GET  /health                          — health check
+  GET  /api/subjects                    — list all subjects
+  GET  /api/subjects/{subject}/chapters — list chapters with ready status
+  GET  /api/chapter/{chapter_id}/topics — all topics + approved assets for a chapter
+  GET  /api/topic/{topic_id}/assets     — approved assets for one topic
+  POST /api/feedback                    — save teacher feedback / asset action
+  POST /prep/upload                     — trigger offline prep pipeline (admin)
 
-Run in development:
-    cd backend
+WebSocket:
+  WS /ws/live/{session_id}
+     query params: subject, chapter_name
+     Protocol documented below.
+
+Run:
     uvicorn app.main:app --reload --port 8000
-
-Run in production:
-    uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 """
 
 import os
+import json
+import uuid
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, Form
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
 
-from app.db.postgres        import connect_db, close_db, get_concept, get_assets_for_concept
-from app.live.matcher       import match_transcript_window, reset_state
-from app.live.fallback      import fallback_search
-from app.feedback.routes    import router as feedback_router
-from app.live.audio_upload  import router as audio_router
+load_dotenv()
+
+from app.db.postgres import (
+    connect_db, close_db,
+    get_chapter_by_name, get_chapter_topics,
+    get_approved_assets, get_topic_by_id,
+    get_topic_summary,
+    create_live_session, end_live_session,
+    save_transcript_log, save_feedback,
+    get_pool,
+)
+from app.live.asr_stream import transcribe_chunk
+from app.live.matcher_v2 import (
+    ChapterState, load_chapter, add_transcript_chunk,
+    match_window, force_topic, reset_state, MatchResult,
+)
+from app.live.audio_upload import router as audio_router
+
+# ── Safe JSON serialization (UUID → str) ────────────────────────────────────
+def _safe(obj):
+    """Recursively convert UUIDs and other non-serializable types to str."""
+    if isinstance(obj, dict):
+        return {k: _safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_safe(i) for i in obj]
+    if isinstance(obj, uuid.UUID):
+        return str(obj)
+    return obj
+
+# ── Simple in-memory cache ────────────────────────────────────────────────────
+_cache: dict = {}
+CACHE_TTL = 60  # seconds
+
+def _cache_get(key: str):
+    entry = _cache.get(key)
+    if entry and (time.time() - entry["ts"]) < CACHE_TTL:
+        return entry["data"]
+    return None
+
+def _cache_set(key: str, data):
+    _cache[key] = {"ts": time.time(), "data": data}
 
 
-# ── Lifespan (startup / shutdown) ─────────────────────────────────────────────
+# ── Lifespan ──────────────────────────────────────────────────────────────────
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_db()
+    # Pre-warm subjects + chapters cache so first UI load is instant
+    try:
+        from app.prep.embedder_v2 import EMBEDDINGS_DIR, _chapter_slug
+        pool = get_pool()
+        async with pool.acquire() as conn:
+            subj_rows = await conn.fetch(
+                "SELECT s.id, s.name, COUNT(c.id) AS chapter_count "
+                "FROM subjects s LEFT JOIN chapters c ON c.subject_id=s.id "
+                "GROUP BY s.id, s.name ORDER BY s.name"
+            )
+        subjects_data = [dict(r) for r in subj_rows]
+        _cache_set("subjects", subjects_data)
+
+        for subj in subjects_data:
+            sname = subj["name"]
+            async with pool.acquire() as conn:
+                rows = await conn.fetch(
+                    """SELECT c.id, c.name, c.unit, c.ppt_url,
+                              COUNT(DISTINCT t.id) AS topic_count,
+                              COUNT(DISTINCT a.id) FILTER (WHERE a.status='approved') AS approved_assets
+                       FROM chapters c JOIN subjects s ON s.id=c.subject_id
+                       LEFT JOIN topics t ON t.chapter_id=c.id
+                       LEFT JOIN assets a ON a.topic_id=t.id
+                       WHERE s.name=$1
+                       GROUP BY c.id,c.name,c.unit,c.ppt_url ORDER BY c.unit NULLS LAST, c.name""",
+                    sname,
+                )
+            subj_dir = EMBEDDINGS_DIR / sname.replace("/", "_")
+            existing_npy = {f.stem for f in subj_dir.glob("*.npy")} if subj_dir.exists() else set()
+            chs = []
+            for r in rows:
+                slug = _chapter_slug(sname, r["name"])
+                emb_ready = slug in existing_npy
+                chs.append({**dict(r), "id": str(r["id"]),
+                             "embeddings_ready": emb_ready,
+                             "ready": emb_ready and r["approved_assets"] > 0})
+            _cache_set(f"chapters_{sname}", chs)
+        print(f"[startup] Cache warmed — {len(subjects_data)} subjects")
+        # Pre-load embedding model so first transcript has no delay
+        try:
+            from app.prep.embedder_v2 import _get_model
+            _get_model()
+            print("[startup] Embedding model loaded ✓")
+        except Exception as me:
+            print(f"[startup] Embedding model preload skipped: {me}")
+    except Exception as e:
+        print(f"[startup] Cache warm-up skipped: {e}")
     yield
     await close_db()
 
 
-# ── App instance ──────────────────────────────────────────────────────────────
+# ── App ───────────────────────────────────────────────────────────────────────
+
 app = FastAPI(
-    title="AI Teaching Assistant",
-    description="Physics Wallah — Government Wallah live classroom AI",
-    version="1.0.0",
+    title="Visual Scrapbook v2",
+    version="2.0.0",
+    description="AI-powered visual teaching assistant — Physics Wallah / Govt Exam Wallah",
     lifespan=lifespan,
 )
 
-# ── CORS — allow the React dev server (and any configured production domain) ──
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # tighten in production
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ── Mount routers ──────────────────────────────────────────────────────────────
-app.include_router(feedback_router)
 app.include_router(audio_router)
 
 
-# ── Health check ──────────────────────────────────────────────────────────────
+# ── Health ────────────────────────────────────────────────────────────────────
+
 @app.get("/health", tags=["system"])
 async def health():
-    return {"status": "ok", "service": "ai-teaching-assistant"}
+    return {"status": "ok", "version": "2.0.0"}
 
 
-# ── Concept details endpoint ──────────────────────────────────────────────────
-@app.get("/concept/{concept_id}", tags=["concepts"])
-async def get_concept_details(concept_id: str):
+# ── Subjects & Chapters ───────────────────────────────────────────────────────
+
+@app.get("/api/subjects", tags=["content"])
+async def list_subjects():
+    """List all subjects with chapter counts."""
+    cached = _cache_get("subjects")
+    if cached:
+        return cached
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT s.id, s.name,
+                   COUNT(c.id) AS chapter_count
+            FROM subjects s
+            LEFT JOIN chapters c ON c.subject_id = s.id
+            GROUP BY s.id, s.name
+            ORDER BY s.name
+            """
+        )
+    result = [dict(r) for r in rows]
+    _cache_set("subjects", result)
+    return result
+
+
+@app.get("/api/subjects/{subject}/chapters", tags=["content"])
+async def list_chapters(subject: str):
+    """List chapters for a subject with readiness status."""
+    cache_key = f"chapters_{subject}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+
+    from app.prep.embedder_v2 import EMBEDDINGS_DIR, _chapter_slug
+
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT c.id, c.name, c.unit, c.ppt_url,
+                   COUNT(DISTINCT t.id)  AS topic_count,
+                   COUNT(DISTINCT a.id) FILTER (WHERE a.status = 'approved') AS approved_assets
+            FROM chapters c
+            JOIN subjects s ON s.id = c.subject_id
+            LEFT JOIN topics t ON t.chapter_id = c.id
+            LEFT JOIN assets a ON a.topic_id = t.id
+            WHERE s.name = $1
+            GROUP BY c.id, c.name, c.unit, c.ppt_url
+            ORDER BY c.unit NULLS LAST, c.name
+            """,
+            subject,
+        )
+
+    # Check all numpy files in one shot (single directory scan)
+    subj_dir = EMBEDDINGS_DIR / subject.replace("/", "_")
+    existing_npy = set()
+    if subj_dir.exists():
+        existing_npy = {f.stem for f in subj_dir.glob("*.npy")}
+
+    chapters = []
+    for r in rows:
+        slug            = _chapter_slug(subject, r["name"])
+        embeddings_ready = slug in existing_npy
+        chapters.append({
+            **dict(r),
+            "id":              str(r["id"]),
+            "embeddings_ready": embeddings_ready,
+            "ready":           embeddings_ready and r["approved_assets"] > 0,
+        })
+    _cache_set(cache_key, chapters)
+    return chapters
+
+
+# ── Topic & Asset details ─────────────────────────────────────────────────────
+
+@app.get("/api/chapter/{chapter_id}/topics", tags=["content"])
+async def get_chapter_topics_endpoint(chapter_id: str):
+    """All topics for a chapter with their approved assets."""
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        topics = await conn.fetch(
+            """
+            SELECT t.id, t.topic_text, t.topic_slug, t.order_index, t.visual_type
+            FROM topics t
+            WHERE t.chapter_id = $1::uuid
+            ORDER BY t.order_index
+            """,
+            chapter_id,
+        )
+
+    result = []
+    for topic in topics:
+        topic_id = str(topic["id"])
+        assets   = await get_approved_assets(topic_id)
+        result.append({
+            **dict(topic),
+            "id":     topic_id,
+            "assets": assets,
+        })
+    return result
+
+
+@app.get("/api/topic/{topic_id}", tags=["content"])
+async def get_topic(topic_id: str):
+    """Get topic details + approved assets."""
+    topic = await get_topic_by_id(topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+    assets = await get_approved_assets(topic_id)
+    return {**topic, "assets": assets}
+
+
+@app.get("/api/topic/{topic_id}/assets", tags=["content"])
+async def get_topic_assets(topic_id: str):
+    """Get approved assets for a topic."""
+    return await get_approved_assets(topic_id)
+
+
+# ── Feedback ──────────────────────────────────────────────────────────────────
+
+@app.post("/api/feedback", tags=["feedback"])
+async def post_feedback(payload: dict):
     """
-    Fetch full concept details + assets from Postgres by concept UUID.
-    Called by the frontend after receiving a 'show' WebSocket event.
-    """
-    concept = await get_concept(concept_id)
-    if not concept:
-        return {"error": "concept not found"}
-    assets = await get_assets_for_concept(concept_id)
-    return {"concept": concept, "assets": assets}
+    Save teacher feedback or asset action.
 
-
-# ── Prep pipeline trigger (optional REST API alternative to CLI) ──────────────
-@app.post("/prep/upload", tags=["prep"])
-async def upload_and_prep(
-    file:    UploadFile = File(...),
-    subject: str        = Form(...),
-):
-    """
-    Accept a PPT/PDF upload, save it temporarily, and run the prep pipeline.
-    Returns immediately with a job acknowledgment (pipeline runs in background).
-    """
-    import asyncio
-    import tempfile
-
-    contents = await file.read()
-    suffix   = os.path.splitext(file.filename)[1]
-
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(contents)
-        tmp_path = tmp.name
-
-    # Import here to avoid circular imports at module load time
-    from scripts.run_prep_pipeline import run_prep
-
-    # Fire-and-forget in background task
-    asyncio.create_task(run_prep(tmp_path, subject))
-
-    return {
-        "status":   "queued",
-        "filename": file.filename,
-        "subject":  subject,
-        "message":  "Prep pipeline started. Concepts will be indexed shortly.",
+    Payload (all fields optional):
+    {
+      "session_id":            "uuid",
+      "transcript_snippet":    "text...",
+      "shown_topic_id":        "uuid",
+      "correct_topic_id":      "uuid",    // teacher correction
+      "was_correct":           true/false,
+      "asset_id":              "uuid",
+      "asset_action":          "keep"|"reject",
+      "asset_type_suggestion": "map"|"portrait"|"timeline",
+      "reject_reason":         "text..."
     }
+    """
+    await save_feedback(
+        session_id=payload.get("session_id"),
+        transcript_snippet=payload.get("transcript_snippet"),
+        shown_topic_id=payload.get("shown_topic_id"),
+        correct_topic_id=payload.get("correct_topic_id"),
+        was_correct=payload.get("was_correct"),
+        asset_id=payload.get("asset_id"),
+        asset_action=payload.get("asset_action"),
+        asset_type_suggestion=payload.get("asset_type_suggestion"),
+        reject_reason=payload.get("reject_reason"),
+    )
+    return {"status": "saved"}
 
 
-# ── WebSocket: live classroom ─────────────────────────────────────────────────
-@app.websocket("/ws/live-class/{lecture_id}")
-async def live_class_socket(
-    websocket:  WebSocket,
-    lecture_id: str,
-    subject:    str,
+# ── Review app endpoints (for content team) ────────────────────────────────────
+
+@app.get("/api/review/pending", tags=["review"])
+async def get_pending_assets_for_review(
+    subject: str = Query(None),
+    chapter: str = Query(None),
+):
+    """Get pending assets for the review screen."""
+    pool = get_pool()
+    where_clauses = ["a.status = 'pending'"]
+    params = []
+
+    if subject:
+        params.append(subject)
+        where_clauses.append(f"s.name = ${len(params)}")
+    if chapter:
+        params.append(chapter)
+        where_clauses.append(f"c.name = ${len(params)}")
+
+    where = " AND ".join(where_clauses)
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            f"""
+            SELECT
+                a.id, a.source_url, a.cdn_url, a.asset_type,
+                a.source, a.license, a.score, a.display_config,
+                t.id AS topic_id, t.topic_text, t.topic_slug,
+                c.name AS chapter_name,
+                s.name AS subject_name
+            FROM assets a
+            JOIN topics t   ON t.id  = a.topic_id
+            JOIN chapters c ON c.id  = t.chapter_id
+            JOIN subjects s ON s.id  = c.subject_id
+            WHERE {where}
+            ORDER BY s.name, c.name, t.order_index, a.score DESC
+            """,
+            *params,
+        )
+    return _safe([dict(r) for r in rows])
+
+
+@app.post("/api/review/asset/{asset_id}", tags=["review"])
+async def review_asset(asset_id: str, payload: dict):
+    """
+    Content team approve or reject an asset.
+
+    Payload: {"action": "approve"|"reject", "reason": "optional text", "type_suggestion": "map|portrait|..."}
+    """
+    action = payload.get("action", "")
+    if action not in ("approve", "reject"):
+        raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+
+    new_status = "approved" if action == "approve" else "rejected"
+    from app.db.postgres import update_asset_status
+    await update_asset_status(
+        asset_id=asset_id,
+        status=new_status,
+        reject_reason=payload.get("reason"),
+    )
+
+    # Log the action
+    await save_feedback(
+        session_id=None,
+        transcript_snippet=None,
+        shown_topic_id=None,
+        correct_topic_id=None,
+        was_correct=None,
+        asset_id=asset_id,
+        asset_action=action,
+        asset_type_suggestion=payload.get("type_suggestion"),
+        reject_reason=payload.get("reason"),
+    )
+
+    return {"status": new_status}
+
+
+# ── WebSocket: Live Classroom ──────────────────────────────────────────────────
+
+@app.websocket("/ws/live/{session_id}")
+async def live_classroom(
+    websocket: WebSocket,
+    session_id: str,
+    subject:      str = Query(...),
+    chapter_name: str = Query(...),
 ):
     """
-    Live classroom WebSocket endpoint (Section 7.4).
+    Live classroom WebSocket.
 
-    Protocol (client → server):
-        Plain text message = rolling transcript window (5-10 seconds of speech)
-        JSON message {"action": "reset"} = new lecture started, reset state
+    Client → Server messages (plain text or JSON):
+      Plain text          = new ASR transcript chunk (5-10 seconds of speech)
+      {"action":"reset"}  = reset matching state (same chapter, new session)
+      {"action":"force_topic","topic_id":"uuid"} = teacher selects topic manually
+      {"action":"end_session"} = teacher ends class
+      "ping"              = heartbeat
 
-    Protocol (server → client):
-        {"action": "show",          "concept_id": str, "metadata": dict}
-            → display the matched pre-indexed concept card
+    Server → Client messages (JSON):
+      {"action":"ready","topics":[...]}
+          Sent once after chapter loads. Topics list for the topic panel.
 
-        {"action": "show_fallback", "data": dict}
-            → display live-fetched fallback content (facts + images)
+      {"action":"show","topic_id":"...","topic_text":"...","score":0.87,"assets":[...]}
+          Switch the displayed visuals to this topic.
 
-        {"action": "pong"}
-            → heartbeat response
+      {"action":"keep"}
+          Still confident about current topic — no UI change needed.
 
-    The frontend should fetch full concept details via GET /concept/{concept_id}
-    after receiving a "show" action.
+      {"action":"blank"}
+          No confident match — clear the display.
+
+      {"action":"pong"}
+          Heartbeat response.
+
+      {"action":"error","message":"..."}
+          Server-side error.
     """
     await websocket.accept()
-    reset_state()   # fresh state for each new lecture session
 
+    # ── Load chapter into memory ──────────────────────────────────────────────
+    try:
+        chapter_state: ChapterState = await load_chapter(subject, chapter_name)
+    except FileNotFoundError as e:
+        await websocket.send_json({
+            "action":  "error",
+            "message": str(e),
+        })
+        await websocket.close()
+        return
+    except Exception as e:
+        await websocket.send_json({
+            "action":  "error",
+            "message": f"Failed to load chapter: {e}",
+        })
+        await websocket.close()
+        return
+
+    # ── Create live session record ────────────────────────────────────────────
+    chapter = await get_chapter_by_name(subject, chapter_name)
+    db_session_id: str | None = None
+    if chapter:
+        db_session_id = await create_live_session(str(chapter["id"]))
+
+    # ── Send "ready" with topic list ──────────────────────────────────────────
+    await websocket.send_json({
+        "action": "ready",
+        "topics": [
+            {
+                "topic_id":   m["topic_id"],
+                "topic_text": m["topic_text"],
+                "order_index": m["order_index"],
+            }
+            for m in chapter_state.metadata
+        ],
+    })
+
+    print(f"[ws] Session {session_id} ready — {subject}/{chapter_name}")
+
+    # ── Message loop ──────────────────────────────────────────────────────────
     try:
         while True:
             raw = await websocket.receive_text()
 
-            # ── Heartbeat ────────────────────────────────────────────────────
+            # ── Heartbeat ─────────────────────────────────────────────────────
             if raw.strip() == "ping":
                 await websocket.send_json({"action": "pong"})
                 continue
 
-            # ── Session reset ─────────────────────────────────────────────────
+            # ── JSON control messages ─────────────────────────────────────────
             try:
-                import json as _json
-                msg = _json.loads(raw)
-                if isinstance(msg, dict) and msg.get("action") == "reset":
-                    reset_state()
+                msg = json.loads(raw)
+                action = msg.get("action", "")
+
+                if action == "reset":
+                    reset_state(chapter_state)
+                    chapter_state.transcript_chunks = []   # clear rolling window too
                     await websocket.send_json({"action": "state_reset"})
                     continue
-            except ValueError:
-                pass   # not JSON — treat as transcript window text
 
-            transcript_window = raw
+                if action == "force_topic":
+                    result = force_topic(chapter_state, msg.get("topic_id", ""))
+                    chapter_state.transcript_chunks = []  # clear window so old words don't interfere
+                    if result.action == "show":
+                        assets  = await get_approved_assets(result.topic_id)
+                        summary = await get_topic_summary(result.topic_id)
+                        await websocket.send_json(_safe({
+                            "action":     "show",
+                            "topic_id":   result.topic_id,
+                            "topic_text": result.topic_text,
+                            "score":      result.score,
+                            "assets":     assets,
+                            "summary":    summary,
+                            "source":     "teacher_override",
+                        }))
+                        # Log feedback
+                        if db_session_id:
+                            await save_feedback(
+                                session_id=db_session_id,
+                                transcript_snippet=None,
+                                shown_topic_id=result.topic_id,
+                                correct_topic_id=result.topic_id,
+                                was_correct=True,
+                            )
+                    continue
 
-            # ── Core matching (no LLM — pure vector search + debounce) ────────
-            match = match_transcript_window(transcript_window, subject)
+                if action == "end_session":
+                    if db_session_id:
+                        await end_live_session(db_session_id)
+                    await websocket.send_json({"action": "session_ended"})
+                    break
 
-            if match is None:
-                # Debounce still accumulating, or already displaying this card
+                continue   # unknown JSON action — ignore
+
+            except (json.JSONDecodeError, ValueError):
+                pass   # not JSON — treat as transcript chunk
+
+            # ── ASR transcript chunk ──────────────────────────────────────────
+            chunk = raw.strip()
+            if not chunk:
                 continue
 
-            if match["source"] == "fallback_needed":
-                # No confident PPT match — fire live fallback
-                result = fallback_search(match["raw_text"])
+            # Build rolling 30-40s window
+            window_text = add_transcript_chunk(chapter_state, chunk)
+
+            # Match against chapter topics (pure numpy, no DB/LLM)
+            result: MatchResult = match_window(chapter_state, window_text)
+
+            # Log every window
+            if db_session_id:
+                await save_transcript_log(
+                    session_id=db_session_id,
+                    window_text=window_text[-500:],   # truncate for storage
+                    top_topic_id=result.topic_id,
+                    top_score=result.score if result.score > 0 else None,
+                    shown_topic_id=result.topic_id if result.action == "show" else chapter_state.current_topic_id,
+                )
+
+            # Send response
+            if result.action == "show":
+                assets  = await get_approved_assets(result.topic_id)
+                summary = await get_topic_summary(result.topic_id)
+                await websocket.send_json(_safe({
+                    "action":     "show",
+                    "topic_id":   result.topic_id,
+                    "topic_text": result.topic_text,
+                    "score":      round(result.score, 3),
+                    "assets":     assets,
+                    "summary":    summary,
+                }))
+
+            elif result.action == "keep":
+                # No UI change needed — but send score update for debug panel
                 await websocket.send_json({
-                    "action": "show_fallback",
-                    "data":   result,
+                    "action": "keep",
+                    "score":  round(result.score, 3),
                 })
 
-            else:
-                # Happy path: pre-indexed concept matched
-                await websocket.send_json({
-                    "action":     "show",
-                    "concept_id": match["concept_id"],
-                    "metadata":   match["metadata"],
-                    "distance":   match.get("distance"),
-                })
+            else:  # blank
+                await websocket.send_json({"action": "blank"})
 
     except WebSocketDisconnect:
-        print(f"[ws] Client disconnected — lecture_id={lecture_id}")
+        print(f"[ws] Client disconnected — session {session_id}")
     except Exception as exc:
-        print(f"[ws] Error in lecture_id={lecture_id}: {exc}")
+        print(f"[ws] Error in session {session_id}: {exc}")
         try:
             await websocket.send_json({"action": "error", "message": str(exc)})
         except Exception:
             pass
+    finally:
+        if db_session_id:
+            try:
+                await end_live_session(db_session_id)
+            except Exception:
+                pass

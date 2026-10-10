@@ -1,0 +1,56 @@
+[
+  {
+    "topic_id": "c51a9763-f2b0-4359-84f2-3feedac944fa",
+    "topic_slug": "histor_paleolithic",
+    "topic_text": "Paleolithic",
+    "order_index": 0
+  },
+  {
+    "topic_id": "e6397230-8c5c-4c7b-b2b3-12ea5465240b",
+    "topic_slug": "histor_mesolithic",
+    "topic_text": "Mesolithic",
+    "order_index": 1
+  },
+  {
+    "topic_id": "d6d5f387-a5f2-4f57-aee8-326f02f8a72f",
+    "topic_slug": "histor_neolithi",
+    "topic_text": "Neolithi",
+    "order_index": 2
+  },
+  {
+    "topic_id": "f1eff752-ce97-41c9-9ad5-463236a4f0f2",
+    "topic_slug": "histor_boundaries",
+    "topic_text": "Boundaries",
+    "order_index": 3
+  },
+  {
+    "topic_id": "f281ffc8-6de3-46c5-b5e2-b2b78debe147",
+    "topic_slug": "histor_geographical_extension",
+    "topic_text": "Geographical Extension",
+    "order_index": 4
+  },
+  {
+    "topic_id": "4783520e-81d6-45e3-a970-9bb1b46a06f2",
+    "topic_slug": "histor_features",
+    "topic_text": "Features",
+    "order_index": 5
+  },
+  {
+    "topic_id": "b04f29ab-3537-49fb-9c4b-efb88fddb1dd",
+    "topic_slug": "histor_occupation",
+    "topic_text": "Occupation",
+    "order_index": 6
+  },
+  {
+    "topic_id": "9f2610d7-343e-41c7-9aee-4a21d99817cc",
+    "topic_slug": "histor_indus_script",
+    "topic_text": "Indus script",
+    "order_index": 7
+  },
+  {
+    "topic_id": "42440d42-52e5-4bf0-a654-4d43acd7a8bb",
+    "topic_slug": "histor_major_sites",
+    "topic_text": "Major sites",
+    "order_index": 8
+  }
+]

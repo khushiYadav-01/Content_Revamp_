@@ -1,89 +1,349 @@
-# AI Teaching Assistant
+# AI Teaching Assistant — Visual Scrapbook
+> **Physics Wallah — Government Exam Wallah**  
+> Teacher jo bolta hai, us topic ke visuals automatically screen pe aa jaate hain — koi manual slide change nahi.
 
-> **Physics Wallah — Government Wallah**  
-> Automatically displays matching visual content as the teacher speaks — no manual slide changes.
+---
+
+## Project Goal
+
+Class ko boring text se hatakar ek aisa experience dena jahan teacher jaise hi kisi topic par bolta hai, us topic ke visuals (images, maps, portraits, timelines) screen par scrapbook style mein aa jayein. Sirf wahi content dikhega jo PPT + topic list mein hai.
+
+---
+
+## Architecture Overview
+
+```
+Subject > Chapter > Topic (hierarchy)
+     ↓
+Stage 1: Sheet Sync       — Topic list sheet se hierarchy Postgres mein
+Stage 2: Slides Ingest    — Google Slides se text extract, topics se map
+Stage 3: Enrichment       — Gemini: aliases, sample lines, visual queries
+         Visual Pack      — SerpAPI → Wikimedia → Gemini Vision scoring
+         Review Screen    — Content team: Keep / Reject
+Stage 4: Live Class       — numpy in-memory matching, WebSocket, scrapbook UI
+Stage 5: Learning Loop    — Nightly feedback review, eval, safe apply
+```
+
+Full architecture: `docs/architecture.md`
+
+---
+
+## Two Source Sheets
+
+| Sheet | ID | Contains |
+|---|---|---|
+| Master Sheet | `1B4eGciF_P5WKMv9m4dKQYxCRPW4WSx3QrVSOebYkBHg` | Subject-wise PPT links |
+| Topic List Sheet | `1rg1WVLGYGYAzo5CycRrFQkmWJjlZknOviITEroE6Ats` | Subject, Chapter, Topics, Unit |
+
+Topic List Sheet tabs: `History`, `Polity`, `Geography` (more added later)  
+Columns used: **Topic Name** = Chapter, **Details of the Topic** = actual topics (comma-separated)
 
 ---
 
 ## Quick Start
 
-### 1. Backend
+### Step 0 — Prerequisites
 
 ```bash
-cd backend
-
-# Copy and fill in your keys
-cp .env .env.local   # edit OPENAI_API_KEY, OPENAI_BASE_URL, POSTGRES_URL, etc.
-
-pip install -r requirements.txt
-
-# Verify LLM connectivity first
-python -m scripts.verify_llm_access
-
-# Create Postgres tables
-python -c "from app.db.postgres import init_db; init_db()"
-
-# Run offline prep pipeline on a lecture PPT
-python -m scripts.run_prep_pipeline --file path/to/lecture.pptx --subject "History"
-
-# Start the API server
-uvicorn app.main:app --reload --port 8000
+# Python 3.11+
+# Node 18+
+# PostgreSQL (Supabase)
 ```
 
-### 2. Frontend
+### Step 1 — Clone & Setup
+
+```bash
+cd ai-teaching-assistant/backend
+
+# Copy env file and fill all keys
+cp .env.example .env
+# Edit .env — see "API Keys Required" section below
+
+pip install -r requirements.txt
+```
+
+### Step 2 — Fresh Database Setup
+
+```bash
+# Drop old tables and create new schema
+python -m scripts.init_fresh_db
+```
+
+### Step 3 — Sheet Sync (Topic Hierarchy)
+
+```bash
+# Reads Topic List Sheet → builds Subject > Chapter > Topic in Postgres
+python -m scripts.sheet_sync --subject History
+```
+
+### Step 4 — Slides Ingest (one chapter at a time)
+
+```bash
+# Downloads PPT, extracts slides, maps to topics
+python -m scripts.slides_ingest --subject History --chapter "Gandhian Era First Phase"
+```
+
+### Step 5 — Topic Enrichment
+
+```bash
+# Gemini generates aliases, sample lines, visual queries
+python -m scripts.enrichment --subject History --chapter "Gandhian Era First Phase"
+```
+
+### Step 6 — Embeddings
+
+```bash
+# multilingual-e5-large embeddings + numpy .npy file per chapter
+python -m scripts.embed_chapter --subject History --chapter "Gandhian Era First Phase"
+```
+
+### Step 7 — Visual Pack
+
+```bash
+# SerpAPI (primary) + Wikimedia (fallback) + Gemini Vision scoring
+python -m scripts.build_visuals --subject History --chapter "Gandhian Era First Phase"
+```
+
+### Step 8 — Review Screen (Content Team)
 
 ```bash
 cd frontend
-
-# Set your Mapbox public token
-echo "VITE_MAPBOX_TOKEN=your_token" >> .env
-
 npm install
 npm run dev
-# → http://localhost:5173
+# Open http://localhost:5173/review
+# Keep ✓ / Reject ✗ each visual candidate
 ```
 
-### 3. Weekly feedback review (cron job)
+### Step 9 — Upload Approved Assets
+
+```bash
+# Upload to Supabase Storage, get CDN URLs
+python -m scripts.storage_sync --subject History --chapter "Gandhian Era First Phase"
+```
+
+### Step 10 — Start Live Server
 
 ```bash
 cd backend
-python -m scripts.weekly_feedback_review
+uvicorn app.main:app --reload --port 8000
 ```
 
----
+### Step 11 — Live Classroom UI
 
-## Architecture
-
+```bash
+cd frontend
+npm run dev
+# Open http://localhost:5173
+# Select Subject + Chapter → "Ready" → Start teaching
 ```
-Teacher speaks → Whisper ASR → Rolling window embed
-→ ChromaDB vector search (subject-filtered, no LLM)
-→ Debounce (2 consecutive windows)
-→ WebSocket → React Scrapbook UI
-→ Teacher taps "Wrong" → feedback_logs → weekly LLM review → improved phrases
-```
-
-See [`docs/master-build-spec.md`](docs/master-build-spec.md) for full specification.
 
 ---
 
 ## API Keys Required
 
-| Key | Where to get |
-|-----|-------------|
-| `OPENAI_API_KEY` + `OPENAI_BASE_URL` | Your organisation's proxy |
-| `POSTGRES_URL` | [Supabase](https://supabase.com) free tier |
-| `TAVILY_API_KEY` | [tavily.com](https://tavily.com) |
-| `UNSPLASH_ACCESS_KEY` | [unsplash.com/developers](https://unsplash.com/developers) |
-| `MAPBOX_ACCESS_TOKEN` | [mapbox.com](https://mapbox.com) |
-| Wikimedia Commons | No key required |
+| Key | Where to get | .env variable |
+|---|---|---|
+| Google Service Account | Google Cloud Console | `GOOGLE_APPLICATION_CREDENTIALS` |
+| Gemini / Vertex AI | Google Cloud Console | `VERTEX_PROJECT_ID`, `VERTEX_LOCATION` |
+| SerpAPI ⭐ primary images | [serpapi.com](https://serpapi.com) | `SERPAPI_KEY` |
+| Supabase URL | [supabase.com](https://supabase.com) | `SUPABASE_URL` |
+| Supabase Service Key | Supabase Dashboard → Settings → API | `SUPABASE_SERVICE_KEY` |
+| Mapbox Token | [mapbox.com](https://mapbox.com) | `MAPBOX_ACCESS_TOKEN` |
+| Wikimedia Commons | No key needed | — |
+| PostgreSQL | Supabase connection string | `POSTGRES_URL` |
 
 ---
 
-## Project Structure 
+## .env Template
+
+```env
+# ── Gemini / Vertex AI ────────────────────────────────────────────────────────
+VERTEX_PROJECT_ID=your_project_id
+VERTEX_LOCATION=us-central1
+GOOGLE_APPLICATION_CREDENTIALS=credentials/service-account-key.json
+GEMINI_MODEL=gemini-2.5-flash
+GEMINI_ASR_MODEL=gemini-2.5-flash
+
+# ── Embeddings (local, no API key needed) ────────────────────────────────────
+LOCAL_EMBEDDING_MODEL=intfloat/multilingual-e5-large
+
+# ── Google Sheets ─────────────────────────────────────────────────────────────
+GOOGLE_SERVICE_ACCOUNT_KEY_PATH=credentials/service-account-key.json
+MASTER_SHEET_ID=1B4eGciF_P5WKMv9m4dKQYxCRPW4WSx3QrVSOebYkBHg
+TOPIC_LIST_SHEET_ID=1rg1WVLGYGYAzo5CycRrFQkmWJjlZknOviITEroE6Ats
+
+# ── Database ──────────────────────────────────────────────────────────────────
+POSTGRES_URL=postgresql+asyncpg://...
+
+# ── Supabase Storage ──────────────────────────────────────────────────────────
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_SERVICE_KEY=your_service_role_key
+SUPABASE_BUCKET=visual-assets
+
+# ── Image Search ──────────────────────────────────────────────────────────────
+SERPAPI_KEY=your_serpapi_key
+
+# ── Maps ──────────────────────────────────────────────────────────────────────
+MAPBOX_ACCESS_TOKEN=your_mapbox_token
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+PPT_DOWNLOAD_DIR=downloads
+```
+
+---
+
+## Project Structure
 
 ```
 ai-teaching-assistant/
-  backend/          Python / FastAPI
-  frontend/         React + Vite + Tailwind CSS
-  docs/             Full build specification
+├── backend/
+│   ├── app/
+│   │   ├── db/
+│   │   │   ├── postgres.py          — DB connection + queries
+│   │   │   └── schema.sql           — Fresh schema (subjects→chapters→topics)
+│   │   ├── live/
+│   │   │   ├── asr_stream.py        — Gemini streaming ASR
+│   │   │   ├── matcher_v2.py        — numpy in-memory matching
+│   │   │   └── prefetch.py          — Chapter data loader
+│   │   ├── prep/
+│   │   │   ├── sheet_sync.py        — Google Sheets reader
+│   │   │   ├── slides_ingest.py     — Google Slides extractor + topic mapper
+│   │   │   ├── enrichment.py        — Gemini aliases + sample lines
+│   │   │   ├── embedder_v2.py       — multilingual-e5 embeddings
+│   │   │   ├── visual_builder.py    — SerpAPI + Wikimedia + Gemini Vision
+│   │   │   ├── map_builder.py       — Mapbox custom layers
+│   │   │   └── storage_sync.py      — Supabase Storage upload
+│   │   └── main.py                  — FastAPI app
+│   ├── scripts/
+│   │   ├── init_fresh_db.py         — Drop old + create new schema
+│   │   ├── sheet_sync.py            — CLI: run sheet sync
+│   │   ├── slides_ingest.py         — CLI: run slides ingest
+│   │   ├── enrichment.py            — CLI: run enrichment
+│   │   ├── embed_chapter.py         — CLI: run embeddings
+│   │   ├── build_visuals.py         — CLI: run visual pack
+│   │   ├── storage_sync.py          — CLI: upload approved assets
+│   │   └── learning_jobs.py         — Nightly cron job
+│   ├── embeddings/                  — numpy .npy files per chapter
+│   ├── downloads/                   — temporary PPT downloads
+│   ├── credentials/
+│   │   └── service-account-key.json
+│   ├── requirements.txt
+│   └── .env
+├── frontend/
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── LiveClass.jsx        — Scrapbook UI + topic panel
+│   │   │   └── Review.jsx           — Keep/Reject review screen
+│   │   └── components/
+│   ├── public/
+│   └── vite.config.js
+└── docs/
+    ├── architecture.md              — Full architecture (this document)
+    └── master-build-spec.md         — Original spec
 ```
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| ASR | Gemini 2.5 Flash (Vertex AI) |
+| Embeddings | multilingual-e5-large (local, ~1GB, free) |
+| Live matching | numpy in-memory (chapter vectors only, no DB call) |
+| Image search | **SerpAPI** (primary) → Wikimedia Commons (fallback) |
+| Vision scoring | Gemini Vision |
+| Maps | Mapbox custom layers |
+| Asset storage | Supabase Storage + CDN |
+| Main DB | PostgreSQL (Supabase) |
+| Backend | FastAPI + WebSocket |
+| Frontend | React + Vite + Tailwind + IndexedDB |
+
+---
+
+## Expected Accuracy
+
+| Setup | Accuracy |
+|---|---|
+| Old (MiniLM + ChromaDB + 5-10s window) | ~60-75% |
+| New (multilingual-e5 + numpy + 30-40s window) | ~85-92% |
+| New + slide-change signal | ~95-98% |
+
+---
+
+## Build Order (Pilot first)
+
+Run **one chapter of History** end-to-end first. Verify. Then scale to more chapters and subjects.
+
+1. `init_fresh_db` — fresh schema
+2. `sheet_sync` — hierarchy in Postgres
+3. `slides_ingest` — slides mapped to topics
+4. `enrichment` — aliases + sample lines
+5. `embed_chapter` — multilingual-e5 embeddings
+6. `build_visuals` — SerpAPI + Wikimedia + scoring
+7. `storage_sync` — Supabase upload
+8. `review_app` — Keep/Reject
+9. `live_server_v2` — WebSocket matching
+10. `classroom_ui_v2` — React scrapbook
+11. `learning_jobs` — nightly loop
+
+---
+
+## Notes
+
+- **India maps**: Sirf Survey of India approved ya Mapbox custom layers. AI-generated maps kabhi nahi.
+- **Copyright**: SerpAPI results ka license check karo. Wikimedia = safe (open license). Supabase mein apni copy rakho, kabhi hotlink mat karo.
+- **Batch (Daksh/Drona)**: Visuals topic_id se jude hain, batch se nahi. Ek baar banao, sabke liye kaam karta hai.
+- **Blank > Wrong**: Agar system confident nahi hai toh screen blank rahegi. Galat visual se blank behtar hai.
+
+// 1st prompt
+Run Pipeline — Prehistoric Age, Indus Valley Civilization
+bash
+
+cd ai-teaching-assistant/backend
+Step 1 — Sheet Sync (sirf agar chapters DB mein nahi hain)
+
+bash
+
+python -m scripts.sheet_sync --subject History --skip-ppt-urls
+Step 2 — Enrichment (skip if already done)
+
+bash
+
+python -m scripts.enrichment --subject History --chapter "Prehistoric Age,Indus Valley Civilization" --status
+# Agar 9/9 enriched dikhe → skip
+python -m scripts.enrichment --subject History --chapter "Prehistoric Age,Indus Valley Civilization"
+Step 3 — Embeddings (skip if .npy file exists)
+
+bash
+
+python -m scripts.embed_chapter --subject History --chapter "Prehistoric Age,Indus Valley Civilization" --info
+# Agar Shape: (9, 384) dikhe → skip
+python -m scripts.embed_chapter --subject History --chapter "Prehistoric Age,Indus Valley Civilization"
+Step 4 — Build Visuals (skip if 72 assets already pending/approved)
+
+bash
+
+python -m scripts.build_visuals --subject History --chapter "Prehistoric Age,Indus Valley Civilization" --status
+# Agar Pend/Appr > 0 dikhe → skip
+python -m scripts.build_visuals --subject History --chapter "Prehistoric Age,Indus Valley Civilization" --skip-scoring
+Step 5 — Storage Upload
+
+bash
+
+python -m scripts.storage_sync --subject History --chapter "Prehistoric Age,Indus Valley Civilization" --status approved
+Step 6 — Start Servers
+
+bash
+
+# Terminal 1 — Backend
+uvicorn app.main:app --reload --port 8000
+
+# Terminal 2 — Frontend
+cd ai-teaching-assistant
+cd frontend
+npm run dev
+Open: http://localhost:5173
+
+Note: Is chapter ka pipeline already complete hai (9 topics, 72 visuals, embeddings ready). Sirf Step 6 run karo aur seedha use karo.
+

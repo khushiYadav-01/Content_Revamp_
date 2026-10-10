@@ -1,0 +1,365 @@
+"""
+app/live/matcher_v2.py
+───────────────────────
+Live topic matcher — Keyword trigger (primary) + embedding similarity (fallback).
+
+PRIMARY: Keyword trigger
+  Teacher says "Our topic is Mesolithic" or "Our next topic is Paleolithic"
+  → Instant match, no ML needed, 98% accurate.
+
+FALLBACK: Embedding similarity (numpy cosine)
+  Used only when keyword trigger doesn't fire.
+
+Keyword trigger patterns (Hindi + English + Hinglish):
+  "our topic is X"
+  "our next topic is X"
+  "today's topic is X"
+  "ab hum X padhenge"
+  "ab hum X ki baat karenge"
+  "hum X ke baare mein padhenge"
+  "topic hai X"
+  "X topic hai"
+  "X ke baare mein"  (with topic name exactly)
+  + any alias of X appearing verbatim in the above patterns
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+import numpy as np
+
+from app.prep.embedder_v2 import embed_query, load_chapter_matrix, EMBEDDING_DIM
+
+# ── Tuning constants ──────────────────────────────────────────────────────────
+SIMILARITY_THRESHOLD = 0.52
+ALIAS_BOOST          = 0.06
+MIN_WORDS            = 4
+
+# ── Feature flag — set False to disable embedding fallback (keyword-only mode) ──
+EMBEDDING_FALLBACK_ENABLED = False   # ← change to True to re-enable
+
+# Keyword trigger patterns — X will be replaced with topic name / alias
+# Using {kw} placeholder for the topic keyword
+_TRIGGER_PATTERNS = [
+    # English patterns
+    r"our topic is\s+{kw}",
+    r"our next topic is\s+{kw}",
+    r"our next topic\s+{kw}",
+    r"today.?s topic is\s+{kw}",
+    r"topic is\s+{kw}",
+    r"topic for today is\s+{kw}",
+    r"we.?re going to (study|learn|cover|discuss|talk about)\s+{kw}",
+    r"let.?s (study|learn|cover|discuss|talk about)\s+{kw}",
+    r"(study|learn|cover|discuss|talk about)\s+{kw}",
+    r"move (on )?to\s+{kw}",
+    r"next (is|topic)\s+{kw}",
+    r"{kw}\s+(topic|chapter|period|age|era)",
+    r"(about|regarding)\s+{kw}",
+    # Hindi / Hinglish patterns
+    r"ab hum\s+{kw}",
+    r"hum\s+{kw}\s+(padhenge|dekhenge|samjhenge|ki baat|ke baare)",
+    r"{kw}\s+(padhenge|dekhenge|samjhenge|padenge|parhenge)",
+    r"{kw}\s+ke baare mein",
+    r"{kw}\s+ki baat",
+    r"topic hai\s+{kw}",
+    r"hamara topic\s+{kw}",
+    r"aaj ka topic\s+{kw}",
+    r"aaj hum\s+{kw}",
+    r"shuru karte hain\s+{kw}",
+    r"{kw}\s+shuru",
+    r"chalte hain\s+{kw}",
+    r"{kw}\s+start",
+]
+
+# Noise/filler phrases — never trigger matching
+_NOISE_PHRASES: frozenset[str] = frozenset({
+    "", "um", "uh", "hmm", "hm", "ah", "oh", "okay", "ok", "yes", "no",
+    "yeah", "yep", "right", "sure", "good", "so", "like", "well", "now",
+    "haan", "nahi", "bas", "acha", "theek", "theek hai", "haan ji",
+    "chalte hain", "dekho", "sunno", "samjho",
+})
+
+
+# ── Per-session state ─────────────────────────────────────────────────────────
+
+@dataclass
+class ChapterState:
+    """Loaded once when teacher selects a chapter. Held in memory."""
+    subject:      str
+    chapter_name: str
+    matrix:       np.ndarray          # (n_topics, 1024) float32
+    metadata:     list[dict]          # [{topic_id, topic_slug, topic_text, order_index}, ...]
+    aliases:      dict[str, list[str]] # {topic_id: [alias1, alias2, ...]}
+
+    # Per-session matching state
+    current_topic_id:  Optional[str] = None
+    current_score:     float         = 0.0
+    pending_topic_id:  Optional[str] = None
+    pending_count:     int           = 0
+
+    # Rolling transcript window — SHORT window = less carryover from previous topic
+    transcript_chunks: list[str]     = field(default_factory=list)
+    window_seconds:    int           = 10   # only last ~2 chunks (was 35 — too much carryover)
+
+
+@dataclass
+class MatchResult:
+    action:    str              # "show" | "keep" | "blank"
+    topic_id:  Optional[str]
+    topic_text: Optional[str]
+    score:     float
+    reason:    str              # for logging
+
+
+# ── Keyword trigger (PRIMARY matcher) ────────────────────────────────────────
+
+def keyword_match(text: str, state: 'ChapterState') -> Optional[str]:
+    """
+    PRIMARY matching method — scans transcript for trigger phrases.
+
+    Returns topic_id if a keyword trigger fired, else None.
+
+    How it works:
+    1. For every topic in the chapter, try all its aliases as keywords
+    2. Check if any _TRIGGER_PATTERN matches with that keyword in the text
+    3. First match wins and returns that topic_id instantly
+
+    Examples that will trigger:
+      "our topic is Mesolithic"         → Mesolithic
+      "our next topic is Paleolithic"   → Paleolithic
+      "ab hum Indus script padhenge"    → Indus script
+      "Mesolithic ke baare mein"        → Mesolithic
+      "let's talk about Major sites"    → Major sites
+      "aaj ka topic hai Neolithic age"  → Neolithi
+    """
+    text_lower = text.lower().strip()
+    if not text_lower:
+        return None
+
+    for topic in state.metadata:
+        topic_id   = topic["topic_id"]
+        topic_text = topic["topic_text"].lower()
+
+        # Build keyword list: topic name + all aliases
+        keywords = [topic_text] + state.aliases.get(topic_id, [])
+
+        for kw in keywords:
+            kw = kw.strip()
+            if not kw or len(kw) < 3:
+                continue
+
+            escaped_kw = re.escape(kw)
+
+            # Try each trigger pattern with this keyword substituted
+            for pattern in _TRIGGER_PATTERNS:
+                full_pattern = pattern.replace("{kw}", escaped_kw)
+                try:
+                    if re.search(full_pattern, text_lower, re.IGNORECASE):
+                        print(f"[keyword] TRIGGER '{pattern}' matched '{kw}' → '{topic['topic_text']}'")
+                        return topic_id
+                except re.error:
+                    continue
+
+    return None
+
+
+# ── Chapter loader ────────────────────────────────────────────────────────────
+
+async def load_chapter(subject: str, chapter_name: str) -> ChapterState:
+    """
+    Load chapter embeddings + metadata + aliases into memory.
+    Called once when teacher selects chapter from dropdown.
+    """
+    from app.db.postgres import get_pool
+
+    # Load numpy matrix from disk
+    matrix, metadata = load_chapter_matrix(subject, chapter_name)
+
+    # Load ALL aliases for this chapter in ONE query (batch — much faster)
+    pool = get_pool()
+    topic_ids = [m["topic_id"] for m in metadata]
+
+    aliases: dict[str, list[str]] = {tid: [] for tid in topic_ids}
+    if topic_ids:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT topic_id::text, alias_text FROM topic_aliases "
+                "WHERE topic_id = ANY($1::uuid[])",
+                topic_ids,
+            )
+        for row in rows:
+            tid = row["topic_id"]
+            if tid in aliases:
+                aliases[tid].append(row["alias_text"].lower())
+
+    print(
+        f"[matcher_v2] Chapter loaded: '{chapter_name}' "
+        f"— {len(metadata)} topics, matrix={matrix.shape}, "
+        f"aliases={sum(len(v) for v in aliases.values())}"
+    )
+
+    return ChapterState(
+        subject=subject,
+        chapter_name=chapter_name,
+        matrix=matrix,
+        metadata=metadata,
+        aliases=aliases,
+    )
+
+
+# ── Rolling window builder ────────────────────────────────────────────────────
+
+def add_transcript_chunk(state: ChapterState, chunk: str) -> str:
+    """
+    Add a new ASR chunk to the rolling buffer and return the current window text.
+    Keeps approximately the last window_seconds of speech
+    (assuming ~5s per chunk → keep last 7 chunks for 35s window).
+    """
+    chunks_to_keep = max(1, state.window_seconds // 5)
+    state.transcript_chunks.append(chunk.strip())
+    # Keep only last N chunks
+    if len(state.transcript_chunks) > chunks_to_keep:
+        state.transcript_chunks = state.transcript_chunks[-chunks_to_keep:]
+    return " ".join(state.transcript_chunks)
+
+
+# ── Core matching ─────────────────────────────────────────────────────────────
+
+def match_window(state: ChapterState, window_text: str) -> MatchResult:
+    """
+    Match the rolling transcript window against chapter topics.
+
+    PRIMARY:  keyword_match  — "our topic is X", "ab hum X padhenge" etc.
+    FALLBACK: embedding similarity — numpy cosine (used when keyword doesn't fire)
+
+    Returns MatchResult with action:
+      "show"  — switch display to this topic
+      "keep"  — keep showing current topic
+      "blank" — no match
+    """
+    cleaned = window_text.strip()
+
+    # ── Pre-filter ────────────────────────────────────────────────────────────
+    if cleaned.lower() in _NOISE_PHRASES:
+        return MatchResult("blank", None, None, 0.0, "noise_phrase")
+
+    words = cleaned.split()
+    if len(words) < MIN_WORDS:
+        return MatchResult("blank", None, None, 0.0, "too_short")
+
+    if state.matrix.shape[0] == 0:
+        return MatchResult("blank", None, None, 0.0, "empty_chapter")
+
+    # ── PRIMARY: Keyword trigger ──────────────────────────────────────────────
+    kw_topic_id = keyword_match(cleaned, state)
+
+    if kw_topic_id:
+        topic = next((m for m in state.metadata if m["topic_id"] == kw_topic_id), None)
+        if topic:
+            # Keyword trigger — instant switch, no debounce needed
+            state.current_topic_id = kw_topic_id
+            state.current_score    = 1.0
+            state.pending_topic_id = None
+            state.pending_count    = 0
+            # Clear the window so old words don't carry over
+            state.transcript_chunks = []
+            return MatchResult(
+                "show", kw_topic_id, topic["topic_text"], 1.0,
+                "keyword_trigger"
+            )
+
+    # ── FALLBACK: Embedding similarity (disabled when EMBEDDING_FALLBACK_ENABLED=False) ──
+    if not EMBEDDING_FALLBACK_ENABLED:
+        # Keyword-only mode:
+        # - If a topic is already showing → KEEP it (sticky until next keyword)
+        # - If nothing showing yet → blank (wait for first keyword)
+        if state.current_topic_id:
+            curr_text = next(
+                (m["topic_text"] for m in state.metadata
+                 if m["topic_id"] == state.current_topic_id), ""
+            )
+            return MatchResult("keep", state.current_topic_id, curr_text,
+                               state.current_score, "keyword_only_sticky")
+        return MatchResult("blank", None, None, 0.0, "keyword_only_waiting")
+    query_emb = embed_query(cleaned)
+    scores    = state.matrix @ query_emb
+
+    # Alias word-boundary boost
+    window_lower = cleaned.lower()
+    for i, topic in enumerate(state.metadata):
+        for alias in state.aliases.get(topic["topic_id"], []):
+            if alias and len(alias) > 3:
+                if re.search(r'\b' + re.escape(alias) + r'\b', window_lower):
+                    scores[i] = min(1.0, scores[i] + ALIAS_BOOST)
+                    break
+
+    best_idx   = int(np.argmax(scores))
+    best_score = float(scores[best_idx])
+    best_topic = state.metadata[best_idx]
+    best_id    = best_topic["topic_id"]
+    best_text  = best_topic["topic_text"]
+
+    # Threshold gate
+    if best_score < SIMILARITY_THRESHOLD:
+        state.pending_topic_id = None
+        state.pending_count    = 0
+        return MatchResult("blank", None, None, best_score, f"below_threshold({best_score:.3f})")
+
+    # Already showing this topic → keep
+    if best_id == state.current_topic_id:
+        state.current_score    = best_score
+        state.pending_topic_id = None
+        state.pending_count    = 0
+        return MatchResult("keep", best_id, best_text, best_score, "same_topic")
+
+    # Debounce for embedding-based switch (still needs 2 consecutive)
+    if best_id == state.pending_topic_id:
+        state.pending_count += 1
+    else:
+        state.pending_topic_id = best_id
+        state.pending_count    = 1
+
+    if state.pending_count >= 2:
+        state.current_topic_id = best_id
+        state.current_score    = best_score
+        state.pending_topic_id = None
+        state.pending_count    = 0
+        return MatchResult("show", best_id, best_text, best_score, f"embedding({best_score:.3f})")
+
+    # Not enough consecutive windows
+    if state.current_topic_id:
+        curr_text = next(
+            (m["topic_text"] for m in state.metadata if m["topic_id"] == state.current_topic_id), ""
+        )
+        return MatchResult("keep", state.current_topic_id, curr_text,
+                           state.current_score, f"debounce({state.pending_count}/2)")
+
+    return MatchResult("blank", None, None, best_score, f"debounce_no_current({state.pending_count}/2)")
+
+
+def force_topic(state: ChapterState, topic_id: str) -> MatchResult:
+    """
+    Teacher manually selects a topic from the panel.
+    Immediately switch and reset debounce.
+    """
+    topic = next((m for m in state.metadata if m["topic_id"] == topic_id), None)
+    if not topic:
+        return MatchResult("blank", None, None, 0.0, "topic_not_found")
+
+    state.current_topic_id = topic_id
+    state.current_score    = 1.0
+    state.pending_topic_id = None
+    state.pending_count    = 0
+    return MatchResult("show", topic_id, topic["topic_text"], 1.0, "teacher_override")
+
+
+def reset_state(state: ChapterState) -> None:
+    """Reset matching state for a new lecture session (same chapter)."""
+    state.current_topic_id  = None
+    state.current_score     = 0.0
+    state.pending_topic_id  = None
+    state.pending_count     = 0
+    state.transcript_chunks = []

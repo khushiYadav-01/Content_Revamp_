@@ -1,48 +1,59 @@
-# ─── Embedding (local, no API key) ───────────────────────────────────────────
-# transformers MUST stay at 4.46.x — versions >=4.48 have a regression
-# that calls list_repo_templates() and 404s on sentence-transformer models.
-sentence-transformers==3.4.1
-transformers==4.46.3
+# ═══════════════════════════════════════════════════════════════════════════════
+# Visual Scrapbook v2 — Python dependencies
+# Install: pip install -r requirements.txt
+# ═══════════════════════════════════════════════════════════════════════════════
 
-# ─── Web Framework ────────────────────────────────────────────────────────────
+# ── Web Framework ─────────────────────────────────────────────────────────────
 fastapi==0.111.0
 uvicorn[standard]==0.29.0
 websockets==12.0
-httpx==0.27.0           # required by fastapi TestClient + async HTTP
+httpx==0.27.0
+python-multipart==0.0.9
 
-# ─── LLM + ASR — Gemini 2.5 Flash ────────────────────────────────────────────
+# ── Embeddings — multilingual-e5-large (local, ~1GB, no API key) ──────────────
+# Supports Hindi, English, Hinglish — required for v2 matching accuracy
+# transformers pinned to 4.46.x (>=4.48 breaks sentence-transformer model loading)
+sentence-transformers==3.4.1
+transformers==4.46.3
+numpy==1.26.4            # matrix ops for live matching (must be <2.0 for torch compat)
+
+# ── LLM + ASR — Gemini 2.5 Flash via Vertex AI ───────────────────────────────
 google-generativeai>=0.8.3
-python-dotenv==1.0.1
-
-# ─── OpenAI SDK removed — Gemini handles all LLM + ASR calls ─────────────────
-# openai==1.30.1   ← no longer needed
-python-pptx==0.6.23
-PyMuPDF==1.24.3
-pytesseract==0.3.10
-pdf2image==1.17.0
-Pillow==10.3.0          # required by pytesseract for image processing
-
-# ─── Vector Database ──────────────────────────────────────────────────────────
-chromadb==1.5.9
-
-# ─── Relational Database ──────────────────────────────────────────────────────
-asyncpg==0.29.0
-databases[asyncpg]==0.9.0
-SQLAlchemy==2.0.30
-psycopg2-binary==2.9.9  # sync driver used by SQLAlchemy engine for init_db()
-
-# ─── Google Sheets ingestion ─────────────────────────────────────────────────
-google-api-python-client==2.131.0
+google-genai>=0.8.0
+google-cloud-aiplatform>=1.48.0
 google-auth==2.29.0
 google-auth-httplib2==0.2.0
 
-# ─── ASR — Gemini 2.5 Flash (already listed above, no duplicate needed) ───────
+# ── Google Sheets + Slides API ────────────────────────────────────────────────
+google-api-python-client==2.131.0
 
-# ─── Content-Sourcing APIs ────────────────────────────────────────────────────
-tavily-python==0.3.3
+# ── PostgreSQL (async) ────────────────────────────────────────────────────────
+asyncpg==0.29.0
+
+# ── Supabase Storage ──────────────────────────────────────────────────────────
+# Using REST API directly via requests — no supabase-py needed
 requests==2.32.2
 
-# ─── Utilities ────────────────────────────────────────────────────────────────
-python-multipart==0.0.9
+# ── Image search — SerpAPI ────────────────────────────────────────────────────
+google-search-results==2.4.2   # serpapi official Python client
+
+# ── PPT / PDF extraction ──────────────────────────────────────────────────────
+python-pptx==0.6.23
+PyMuPDF==1.24.3
+Pillow==10.3.0
+
+# ── Text matching (fuzzy) ─────────────────────────────────────────────────────
+rapidfuzz==3.9.1         # used by slides_ingest for slide→topic fuzzy matching
+
+# ── Utilities ────────────────────────────────────────────────────────────────
+python-dotenv==1.0.1
 aiofiles==23.2.1
 pydantic==2.7.1
+
+# ── REMOVED from v1 (no longer needed) ───────────────────────────────────────
+# chromadb          — replaced by numpy in-memory matching for live path
+# tavily-python     — fallback disabled; SerpAPI handles image search
+# unsplash          — replaced by SerpAPI + Wikimedia
+# databases         — replaced by asyncpg direct pool
+# SQLAlchemy        — not needed (asyncpg only)
+# psycopg2-binary   — not needed

@@ -1,0 +1,62 @@
+[
+  {
+    "topic_id": "d6515708-6a3b-4dca-b8f4-ba71bf6ec203",
+    "topic_slug": "histor_the_aryans",
+    "topic_text": "The Aryans",
+    "order_index": 0
+  },
+  {
+    "topic_id": "9c622240-fb77-49f3-80e7-56224c029a9c",
+    "topic_slug": "histor_rig_vedic_age",
+    "topic_text": "Rig Vedic Age",
+    "order_index": 1
+  },
+  {
+    "topic_id": "1b5456b6-740e-4c12-8339-994e284650d8",
+    "topic_slug": "histor_poat_vedic",
+    "topic_text": "Poat Vedic",
+    "order_index": 2
+  },
+  {
+    "topic_id": "51b92a9b-9b8a-427c-b1f4-cd849be2cdd9",
+    "topic_slug": "histor_mahajanapadas_and_their_capital",
+    "topic_text": "Mahajanapadas and their capital",
+    "order_index": 3
+  },
+  {
+    "topic_id": "65069d16-2c69-4f78-8bea-d19ec7bcfbb4",
+    "topic_slug": "histor_vardhamana_mahavira",
+    "topic_text": "Vardhamana Mahavira",
+    "order_index": 4
+  },
+  {
+    "topic_id": "b45dcd93-ba34-4cf4-9cad-4146bb16e803",
+    "topic_slug": "histor_tenets_of_jainism",
+    "topic_text": "Tenets of Jainism",
+    "order_index": 5
+  },
+  {
+    "topic_id": "16402bfb-3ec1-4136-86c5-a505031a2858",
+    "topic_slug": "histor_doctrines",
+    "topic_text": "Doctrines",
+    "order_index": 6
+  },
+  {
+    "topic_id": "37934c89-38f5-417c-bd26-9ba4a234114d",
+    "topic_slug": "histor_anekantavada",
+    "topic_text": "Anekantavada",
+    "order_index": 7
+  },
+  {
+    "topic_id": "959122e7-90d4-4642-b650-68a19677153c",
+    "topic_slug": "histor_syadvada",
+    "topic_text": "Syadvada",
+    "order_index": 8
+  },
+  {
+    "topic_id": "7fa3a470-fa7a-4243-a17e-6ea75a3d1352",
+    "topic_slug": "histor_sects_literature",
+    "topic_text": "Sects Literature",
+    "order_index": 9
+  }
+]

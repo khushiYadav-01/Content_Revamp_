@@ -1,84 +1,100 @@
 ﻿/**
  * src/hooks/useWebSocket.js
  * ──────────────────────────
- * Custom React hook that maintains the WebSocket connection to the backend
- * live classroom endpoint and exposes the current card to display.
+ * WebSocket hook for v2 backend (/ws/live/{session_id}?subject=...&chapter_name=...).
+ *
+ * Protocol changes from v1:
+ *  - WS sends: plain text (transcript chunks) | JSON {action: reset/force_topic/end_session}
+ *  - WS receives: {action: ready/show/keep/blank/pong/error}
+ *  - "show" now includes topic_id + topic_text + assets[] directly (no second fetch needed)
+ *  - "blank" clears the display
+ *  - "ready" delivers the full topic list for the topic panel
  */
 
 import { useEffect, useState, useRef, useCallback } from "react";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
-const WS_BASE  = import.meta.env.VITE_WS_BASE_URL  || "";
+const WS_BASE = import.meta.env.VITE_WS_BASE_URL || "";
 
-export function useLiveClassSocket(lectureId, subject) {
-  const [currentCard,     setCurrentCard]     = useState(null);
+export function useLiveClassSocket(sessionId, subject, chapterName) {
+  const [currentTopic,    setCurrentTopic]    = useState(null);   // {topic_id, topic_text, assets, score}
+  const [topicList,       setTopicList]       = useState([]);     // full chapter topic list for panel
   const [isConnected,     setIsConnected]     = useState(false);
+  const [isReady,         setIsReady]         = useState(false);  // chapter loaded on server
   const [connectionError, setConnectionError] = useState(null);
-  const wsRef             = useRef(null);
-  const heartbeatRef      = useRef(null);
+  const wsRef        = useRef(null);
+  const heartbeatRef = useRef(null);
+  const topicListRef = useRef([]);  // mirror of topicList accessible in callbacks
 
-  // ── Fetch full concept details after a matched event ─────────────────────
-  const fetchConceptDetails = useCallback(async (conceptId, metadata) => {
-    try {
-      const res  = await fetch(`${API_BASE}/api/concept/${conceptId}`);
-      const data = await res.json();
-      if (data.concept) {
-        setCurrentCard({
-          action:     "show",
-          concept_id: conceptId,
-          metadata:   data.concept,
-          assets:     data.assets || [],
-        });
-      } else {
-        setCurrentCard({ action: "show", concept_id: conceptId, metadata, assets: [] });
-      }
-    } catch {
-      setCurrentCard({ action: "show", concept_id: conceptId, metadata, assets: [] });
-    }
-  }, []);
-
-  // ── WebSocket setup ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!lectureId || !subject) return;
+    if (!sessionId || !subject || !chapterName) return;
 
-    const wsUrl = `${WS_BASE}/ws/live-class/${lectureId}?subject=${encodeURIComponent(subject)}`;
+    const params = new URLSearchParams({
+      subject,
+      chapter_name: chapterName,
+    });
+    const wsUrl = `${WS_BASE}/ws/live/${encodeURIComponent(sessionId)}?${params}`;
     const ws    = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
       setIsConnected(true);
       setConnectionError(null);
-      // Send heartbeat every 20s to keep the connection alive
+      // Heartbeat every 20s
       heartbeatRef.current = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.send("ping");
       }, 20_000);
     };
 
     ws.onmessage = (event) => {
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return;
-      }
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
 
-      if (data.action === "show") {
-        // Pre-indexed concept matched — fetch full details
-        fetchConceptDetails(data.concept_id, data.metadata);
-      } else if (data.action === "show_fallback") {
-        // Live fallback content (facts + images from APIs)
-        setCurrentCard({ action: "show_fallback", ...data.data });
+      switch (msg.action) {
+        case "ready":
+          setIsReady(true);
+          setTopicList(msg.topics || []);
+          topicListRef.current = msg.topics || [];
+          break;
+
+        case "show":
+          setCurrentTopic({
+            topic_id:   msg.topic_id,
+            topic_text: msg.topic_text,
+            assets:     msg.assets || [],
+            score:      msg.score,
+            summary:    msg.summary || {},
+          });
+          break;
+
+        case "blank":
+          // In keyword-only mode: blank means "no keyword fired this chunk"
+          // Do NOT clear currentTopic — keep showing last matched topic
+          // until teacher announces the next one.
+          break;
+
+        case "keep":
+        case "pong":
+        case "state_reset":
+        case "session_ended":
+          break;
+
+        case "error":
+          setConnectionError(msg.message || "Server error");
+          break;
+
+        default:
+          break;
       }
-      // Ignore: pong, state_reset, error
     };
 
     ws.onerror = () => {
-      setConnectionError("WebSocket connection error — retrying...");
+      setConnectionError("WebSocket error — check if backend is running");
       setIsConnected(false);
     };
 
     ws.onclose = () => {
       setIsConnected(false);
+      setIsReady(false);
       clearInterval(heartbeatRef.current);
     };
 
@@ -86,22 +102,55 @@ export function useLiveClassSocket(lectureId, subject) {
       clearInterval(heartbeatRef.current);
       ws.close();
     };
-  }, [lectureId, subject, fetchConceptDetails]);
+  }, [sessionId, subject, chapterName]);
 
-  // ── Expose a method to send transcript windows manually (for testing) ─────
   const sendTranscript = useCallback((text) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(text);
     }
   }, []);
 
-  // ── Send a session reset ──────────────────────────────────────────────────
   const resetSession = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "reset" }));
     }
-    setCurrentCard(null);
+    setCurrentTopic(null);   // clear display immediately
   }, []);
 
-  return { currentCard, isConnected, connectionError, sendTranscript, resetSession };
+  const forceTopicById = useCallback((topicId) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      // Optimistic update: immediately show topic title + empty assets
+      // so the UI switches topic_id instantly (no waiting for DB round-trip)
+      const topicMeta = topicListRef.current.find(t => t.topic_id === topicId);
+      if (topicMeta) {
+        setCurrentTopic({
+          topic_id:   topicId,
+          topic_text: topicMeta.topic_text,
+          assets:     [],       // will be filled when server responds
+          score:      1.0,
+        });
+      }
+      wsRef.current.send(JSON.stringify({ action: "force_topic", topic_id: topicId }));
+    }
+  }, []);
+
+  const endSession = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: "end_session" }));
+    }
+    setCurrentTopic(null);
+    setIsReady(false);
+  }, []);
+
+  return {
+    currentTopic,
+    topicList,
+    isConnected,
+    isReady,
+    connectionError,
+    sendTranscript,
+    resetSession,
+    forceTopicById,
+    endSession,
+  };
 }
