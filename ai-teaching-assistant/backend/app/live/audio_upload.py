@@ -18,6 +18,7 @@ Endpoint:
     Returns: { "transcript": "text...", "language": "hi" }
 """
 
+import asyncio
 import os
 import tempfile
 from fastapi     import APIRouter, UploadFile, File, Form, HTTPException
@@ -58,7 +59,8 @@ async def transcribe_audio(
         tmp_path = tmp.name
 
     try:
-        transcript = transcribe_chunk(tmp_path, language=language or "hi")
+        # Gemini call is blocking — keep it off the event loop so the WebSocket stays live
+        transcript = await asyncio.to_thread(transcribe_chunk, tmp_path, language=language or "hi")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}")
     finally:

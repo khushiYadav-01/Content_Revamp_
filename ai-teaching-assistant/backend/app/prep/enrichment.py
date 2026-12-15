@@ -54,6 +54,8 @@ Generate the following for this topic. Return ONLY valid JSON, no explanation:
   "aliases": [
     // 6-10 names/terms teachers use for this topic in class
     // Include: English name, Hindi name, common Hinglish versions, abbreviations
+    // ALWAYS include Devanagari spellings too: the Hindi name AND the English name written
+    // in Devanagari as a speech-to-text model would write it (e.g. "मेसोलिथिक", "बंगाल विभाजन")
     // Example for "Partition of Bengal": ["Partition of Bengal", "Bengal Vibhajan", "Bang-Bhang", "1905 ka vibhajan"]
   ],
   "sample_lines": [

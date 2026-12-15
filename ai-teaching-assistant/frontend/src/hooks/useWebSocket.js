@@ -8,19 +8,46 @@
  *  - WS receives: {action: ready/show/keep/blank/pong/error}
  *  - "show" now includes topic_id + topic_text + assets[] directly (no second fetch needed)
  *  - "blank" clears the display
- *  - "ready" delivers the full topic list for the topic panel
+ *  - "ready" delivers the full topic list for the topic panel, and with it every
+ *    topic's assets, summary and storyboard — kept locally and its images
+ *    preloaded, so switching topic or beat in class needs no network at all
+ *  - "beat" moves the current topic's storyboard to another beat
+ *  - streaming ASR: the mic's PCM frames go up as binary messages; "transcript"
+ *    brings back what was heard (live caption); "asr_fallback" means streaming
+ *    is unavailable and the board must use 7-second chunk uploads instead
  */
 
 import { useEffect, useState, useRef, useCallback } from "react";
 
 const WS_BASE = import.meta.env.VITE_WS_BASE_URL || "";
 
+/** Warm the browser cache so a visual appears the moment it is asked for. */
+const preloaded = new Set();
+function preloadImages(topics) {
+  for (const t of topics) {
+    const urls = [
+      ...(t.storyboard?.beats || []).map((b) => b.data?.url),
+      ...(t.assets || []).slice(0, 4).map((a) => a.cdn_url || a.source_url),
+    ];
+    for (const url of urls) {
+      if (!url || preloaded.has(url)) continue;
+      preloaded.add(url);
+      const img = new Image();
+      img.decoding = "async";
+      img.src = url;
+    }
+  }
+}
+
 export function useLiveClassSocket(sessionId, subject, chapterName) {
-  const [currentTopic,    setCurrentTopic]    = useState(null);   // {topic_id, topic_text, assets, score}
+  const [currentTopic,    setCurrentTopic]    = useState(null);   // {topic_id, topic_text, assets, score, storyboard}
+  const [currentBeatId,   setCurrentBeatId]   = useState(null);   // beat of currentTopic.storyboard on screen
   const [topicList,       setTopicList]       = useState([]);     // full chapter topic list for panel
   const [isConnected,     setIsConnected]     = useState(false);
   const [isReady,         setIsReady]         = useState(false);  // chapter loaded on server
   const [connectionError, setConnectionError] = useState(null);
+  const [asrMode,         setAsrMode]         = useState("chunk"); // "stream" | "chunk"
+  const [liveCaption,     setLiveCaption]     = useState(null);    // {text, final}
   const wsRef        = useRef(null);
   const heartbeatRef = useRef(null);
   const topicListRef = useRef([]);  // mirror of topicList accessible in callbacks
@@ -52,18 +79,38 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
       switch (msg.action) {
         case "ready":
           setIsReady(true);
+          setAsrMode(msg.asr === "stream" ? "stream" : "chunk");
           setTopicList(msg.topics || []);
           topicListRef.current = msg.topics || [];
+          preloadImages(msg.topics || []);
           break;
 
-        case "show":
+        case "show": {
+          const local = topicListRef.current.find(t => t.topic_id === msg.topic_id) || {};
           setCurrentTopic({
             topic_id:   msg.topic_id,
             topic_text: msg.topic_text,
-            assets:     msg.assets || [],
+            assets:     msg.assets || local.assets || [],
             score:      msg.score,
-            summary:    msg.summary || {},
+            summary:    msg.summary || local.summary || {},
+            storyboard: local.storyboard || null,
           });
+          setCurrentBeatId(msg.beat_id || local.storyboard?.beats?.[0]?.id || null);
+          break;
+        }
+
+        case "beat":
+          setCurrentBeatId(msg.beat_id);
+          break;
+
+        case "transcript":
+          setLiveCaption({ text: msg.text, final: !!msg.final });
+          break;
+
+        case "asr_fallback":
+          console.warn("[ws] streaming ASR unavailable, using chunk uploads:", msg.message);
+          setAsrMode("chunk");
+          setLiveCaption(null);
           break;
 
         case "blank":
@@ -110,27 +157,52 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
     }
   }, []);
 
+  /** One PCM frame from the mic (ArrayBuffer) → server, for streaming ASR. */
+  const sendAudio = useCallback((buffer) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(buffer);
+    }
+  }, []);
+
+  const sendControl = useCallback((message) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(message));
+    }
+  }, []);
+
   const resetSession = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "reset" }));
     }
     setCurrentTopic(null);   // clear display immediately
+    setCurrentBeatId(null);
   }, []);
 
   const forceTopicById = useCallback((topicId) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      // Optimistic update: immediately show topic title + empty assets
-      // so the UI switches topic_id instantly (no waiting for DB round-trip)
+      // Everything for the topic is already here (sent with "ready"), so the
+      // board switches at once; the server is told so its state stays in step.
       const topicMeta = topicListRef.current.find(t => t.topic_id === topicId);
       if (topicMeta) {
         setCurrentTopic({
           topic_id:   topicId,
           topic_text: topicMeta.topic_text,
-          assets:     [],       // will be filled when server responds
+          assets:     topicMeta.assets || [],
           score:      1.0,
+          summary:    topicMeta.summary || {},
+          storyboard: topicMeta.storyboard || null,
         });
+        setCurrentBeatId(topicMeta.storyboard?.beats?.[0]?.id || null);
       }
       wsRef.current.send(JSON.stringify({ action: "force_topic", topic_id: topicId }));
+    }
+  }, []);
+
+  /** Teacher tapped a beat (or used the clicker). */
+  const selectBeat = useCallback((beatId) => {
+    setCurrentBeatId(beatId);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: "force_beat", beat_id: beatId }));
     }
   }, []);
 
@@ -139,15 +211,22 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
       wsRef.current.send(JSON.stringify({ action: "end_session" }));
     }
     setCurrentTopic(null);
+    setCurrentBeatId(null);
     setIsReady(false);
   }, []);
 
   return {
     currentTopic,
+    currentBeatId,
+    selectBeat,
     topicList,
     isConnected,
     isReady,
     connectionError,
+    asrMode,
+    liveCaption,
+    sendAudio,
+    sendControl,
     sendTranscript,
     resetSession,
     forceTopicById,

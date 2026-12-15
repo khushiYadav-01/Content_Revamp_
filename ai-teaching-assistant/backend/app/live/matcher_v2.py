@@ -26,12 +26,14 @@ Keyword trigger patterns (Hindi + English + Hinglish):
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
 
 from app.prep.embedder_v2 import embed_query, load_chapter_matrix, EMBEDDING_DIM
+from app.live.beats import BeatTrigger, build_beat_index, match_beat, resolve_storyboard
 
 # ── Tuning constants ──────────────────────────────────────────────────────────
 SIMILARITY_THRESHOLD = 0.52
@@ -72,6 +74,20 @@ _TRIGGER_PATTERNS = [
     r"{kw}\s+shuru",
     r"chalte hain\s+{kw}",
     r"{kw}\s+start",
+    # The same phrases in Devanagari — a Hindi speech-to-text model (hi-IN)
+    # writes Hindi words, and often English ones too, in Devanagari.
+    r"अब हम\s+{kw}",
+    r"आज हम\s+{kw}",
+    r"हम\s+{kw}\s+(पढ़ेंगे|देखेंगे|समझेंगे|की बात|के बारे)",
+    r"{kw}\s+(पढ़ेंगे|देखेंगे|समझेंगे)",
+    r"{kw}\s+के बारे में",
+    r"{kw}\s+की बात",
+    r"टॉपिक है\s+{kw}",
+    r"(हमारा|आज का|अगला|नेक्स्ट)\s+टॉपिक\s+(है\s+)?{kw}",
+    r"शुरू करते हैं\s+{kw}",
+    r"{kw}\s+(शुरू|स्टार्ट)",
+    r"चलते हैं\s+{kw}",
+    r"{kw}\s+(टॉपिक|चैप्टर|काल|युग)",
 ]
 
 # Noise/filler phrases — never trigger matching
@@ -104,6 +120,14 @@ class ChapterState:
     transcript_chunks: list[str]     = field(default_factory=list)
     window_seconds:    int           = 10   # only last ~2 chunks (was 35 — too much carryover)
 
+    # Board content for every topic, loaded once so nothing hits the DB mid-class:
+    #   {topic_id: {"assets": [...], "summary": {...}, "storyboard": {...}|None}}
+    # One compiled regex per topic (all trigger patterns x all its names), built at load.
+    topic_patterns:  list[tuple[str, re.Pattern]] = field(default_factory=list)
+    content:         dict[str, dict]              = field(default_factory=dict)
+    beat_index:      dict[str, list[BeatTrigger]] = field(default_factory=dict)
+    current_beat_id: Optional[str]                = None
+
 
 @dataclass
 class MatchResult:
@@ -135,35 +159,47 @@ def keyword_match(text: str, state: 'ChapterState') -> Optional[str]:
       "let's talk about Major sites"    → Major sites
       "aaj ka topic hai Neolithic age"  → Neolithi
     """
-    text_lower = text.lower().strip()
+    # NFC: the same Hindi letter can arrive as one code point or two (e.g. ढ़)
+    text_lower = unicodedata.normalize("NFC", text).lower().strip()
     if not text_lower:
         return None
 
-    for topic in state.metadata:
-        topic_id   = topic["topic_id"]
-        topic_text = topic["topic_text"].lower()
+    if not state.topic_patterns:
+        state.topic_patterns = build_topic_patterns(state.metadata, state.aliases)
 
-        # Build keyword list: topic name + all aliases
-        keywords = [topic_text] + state.aliases.get(topic_id, [])
-
-        for kw in keywords:
-            kw = kw.strip()
-            if not kw or len(kw) < 3:
-                continue
-
-            escaped_kw = re.escape(kw)
-
-            # Try each trigger pattern with this keyword substituted
-            for pattern in _TRIGGER_PATTERNS:
-                full_pattern = pattern.replace("{kw}", escaped_kw)
-                try:
-                    if re.search(full_pattern, text_lower, re.IGNORECASE):
-                        print(f"[keyword] TRIGGER '{pattern}' matched '{kw}' → '{topic['topic_text']}'")
-                        return topic_id
-                except re.error:
-                    continue
+    for topic_id, pattern in state.topic_patterns:
+        m = pattern.search(text_lower)
+        if m:
+            print(f"[keyword] TRIGGER '{m.group(0)}' → topic {topic_id}")
+            return topic_id
 
     return None
+
+
+def build_topic_patterns(
+    metadata: list[dict],
+    aliases: dict[str, list[str]],
+) -> list[tuple[str, re.Pattern]]:
+    """
+    Compile, once per chapter, one regex per topic covering every trigger
+    pattern with every name of the topic. Matching a transcript is then a
+    handful of searches, cheap enough to run on every interim transcript.
+    Topics keep chapter order, so the first topic that matches still wins.
+    """
+    compiled: list[tuple[str, re.Pattern]] = []
+    for topic in metadata:
+        topic_id = topic["topic_id"]
+        keywords = [topic["topic_text"].lower()] + aliases.get(topic_id, [])
+        parts = []
+        for kw in dict.fromkeys(k.strip() for k in keywords):
+            if len(kw) < 3:
+                continue
+            escaped = re.escape(kw)
+            parts.extend(f"(?:{p.replace('{kw}', escaped)})" for p in _TRIGGER_PATTERNS)
+        if parts:
+            pattern = unicodedata.normalize("NFC", "|".join(parts))
+            compiled.append((topic_id, re.compile(pattern, re.IGNORECASE)))
+    return compiled
 
 
 # ── Chapter loader ────────────────────────────────────────────────────────────
@@ -195,10 +231,19 @@ async def load_chapter(subject: str, chapter_name: str) -> ChapterState:
             if tid in aliases:
                 aliases[tid].append(row["alias_text"].lower())
 
+    # Board content (assets, summary, storyboard) for the whole chapter
+    from app.db.postgres import get_chapter_live_content
+    content = await get_chapter_live_content(topic_ids)
+    beat_index: dict[str, list[BeatTrigger]] = {}
+    for tid, item in content.items():
+        item["storyboard"] = resolve_storyboard(item["storyboard"], item["assets"])
+        beat_index[tid] = build_beat_index(item["storyboard"])
+
     print(
         f"[matcher_v2] Chapter loaded: '{chapter_name}' "
         f"— {len(metadata)} topics, matrix={matrix.shape}, "
-        f"aliases={sum(len(v) for v in aliases.values())}"
+        f"aliases={sum(len(v) for v in aliases.values())}, "
+        f"storyboards={sum(1 for c in content.values() if c['storyboard'])}"
     )
 
     return ChapterState(
@@ -207,7 +252,39 @@ async def load_chapter(subject: str, chapter_name: str) -> ChapterState:
         matrix=matrix,
         metadata=metadata,
         aliases=aliases,
+        topic_patterns=build_topic_patterns(metadata, aliases),
+        content=content,
+        beat_index=beat_index,
     )
+
+
+# ── Storyboard beats ──────────────────────────────────────────────────────────
+
+def first_beat_id(state: ChapterState, topic_id: Optional[str]) -> Optional[str]:
+    """Opening beat of a topic's storyboard, or None if it has no storyboard."""
+    board = state.content.get(topic_id or "", {}).get("storyboard")
+    return board["beats"][0]["id"] if board else None
+
+
+def advance_beat(state: ChapterState, chunk: str) -> Optional[str]:
+    """
+    Move to the beat the teacher just mentioned, within the topic on screen.
+    Returns the new beat id only when it changes, else None.
+    """
+    beat_id = match_beat(state.beat_index.get(state.current_topic_id or "", []), chunk)
+    if beat_id and beat_id != state.current_beat_id:
+        state.current_beat_id = beat_id
+        return beat_id
+    return None
+
+
+def force_beat(state: ChapterState, beat_id: str) -> bool:
+    """Teacher tapped a beat. Keeps server state in step with the board."""
+    board = state.content.get(state.current_topic_id or "", {}).get("storyboard")
+    if board and any(b["id"] == beat_id for b in board["beats"]):
+        state.current_beat_id = beat_id
+        return True
+    return False
 
 
 # ── Rolling window builder ────────────────────────────────────────────────────
@@ -227,6 +304,26 @@ def add_transcript_chunk(state: ChapterState, chunk: str) -> str:
 
 
 # ── Core matching ─────────────────────────────────────────────────────────────
+
+def switch_topic_by_keyword(state: ChapterState, text: str) -> Optional[MatchResult]:
+    """
+    If `text` announces a topic ("ab hum X padhenge"), switch to it at once
+    (no debounce) and return the "show" result; otherwise return None.
+    """
+    kw_topic_id = keyword_match(text, state)
+    topic = next((m for m in state.metadata if m["topic_id"] == kw_topic_id), None)
+    if not topic:
+        return None
+
+    state.current_topic_id = kw_topic_id
+    state.current_beat_id  = first_beat_id(state, kw_topic_id)
+    state.current_score    = 1.0
+    state.pending_topic_id = None
+    state.pending_count    = 0
+    # Clear the window so old words don't carry over
+    state.transcript_chunks = []
+    return MatchResult("show", kw_topic_id, topic["topic_text"], 1.0, "keyword_trigger")
+
 
 def match_window(state: ChapterState, window_text: str) -> MatchResult:
     """
@@ -254,22 +351,9 @@ def match_window(state: ChapterState, window_text: str) -> MatchResult:
         return MatchResult("blank", None, None, 0.0, "empty_chapter")
 
     # ── PRIMARY: Keyword trigger ──────────────────────────────────────────────
-    kw_topic_id = keyword_match(cleaned, state)
-
-    if kw_topic_id:
-        topic = next((m for m in state.metadata if m["topic_id"] == kw_topic_id), None)
-        if topic:
-            # Keyword trigger — instant switch, no debounce needed
-            state.current_topic_id = kw_topic_id
-            state.current_score    = 1.0
-            state.pending_topic_id = None
-            state.pending_count    = 0
-            # Clear the window so old words don't carry over
-            state.transcript_chunks = []
-            return MatchResult(
-                "show", kw_topic_id, topic["topic_text"], 1.0,
-                "keyword_trigger"
-            )
+    kw_result = switch_topic_by_keyword(state, cleaned)
+    if kw_result:
+        return kw_result
 
     # ── FALLBACK: Embedding similarity (disabled when EMBEDDING_FALLBACK_ENABLED=False) ──
     if not EMBEDDING_FALLBACK_ENABLED:
@@ -324,6 +408,7 @@ def match_window(state: ChapterState, window_text: str) -> MatchResult:
 
     if state.pending_count >= 2:
         state.current_topic_id = best_id
+        state.current_beat_id  = first_beat_id(state, best_id)
         state.current_score    = best_score
         state.pending_topic_id = None
         state.pending_count    = 0
@@ -350,6 +435,7 @@ def force_topic(state: ChapterState, topic_id: str) -> MatchResult:
         return MatchResult("blank", None, None, 0.0, "topic_not_found")
 
     state.current_topic_id = topic_id
+    state.current_beat_id  = first_beat_id(state, topic_id)
     state.current_score    = 1.0
     state.pending_topic_id = None
     state.pending_count    = 0
@@ -359,6 +445,7 @@ def force_topic(state: ChapterState, topic_id: str) -> MatchResult:
 def reset_state(state: ChapterState) -> None:
     """Reset matching state for a new lecture session (same chapter)."""
     state.current_topic_id  = None
+    state.current_beat_id   = None
     state.current_score     = 0.0
     state.pending_topic_id  = None
     state.pending_count     = 0

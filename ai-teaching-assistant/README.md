@@ -114,6 +114,44 @@ npm run dev
 # Keep ✓ / Reject ✗ each visual candidate
 ```
 
+### Step 8b — Storyboard
+
+Run after the review, so approved images can be placed on the board.
+
+```bash
+# Gemini plans 4-6 "beats" per topic: map, timeline, comparison, flow, key facts, images
+python -m scripts.build_storyboard --subject History --chapter "Gandhian Era First Phase"
+
+# After approving more images, rebuild
+python -m scripts.build_storyboard --subject History --chapter "Gandhian Era First Phase" --overwrite
+
+# See what each topic got
+python -m scripts.build_storyboard --subject History --chapter "Gandhian Era First Phase" --status
+```
+
+In class the board shows one beat at a time and moves to the beat whose trigger
+words the teacher says; the teacher can also tap a beat or use ← / → (or a clicker).
+Preview the board without a backend at `http://localhost:5173/demo`.
+
+### Live speech-to-text (streaming)
+
+In class the mic is streamed to the server as raw PCM over the class WebSocket and
+transcribed with Google Cloud Speech-to-Text v2. Matching runs on the interim
+transcripts, so the board moves while the teacher is still mid-sentence.
+
+```bash
+# backend/.env
+ASR_PROVIDER=google          # "chunk" = old path (7-second uploads transcribed by Gemini)
+ASR_STREAM_LOCATION=global   # "us" / "eu" for chirp_3
+ASR_STREAM_MODEL=long
+ASR_STREAM_LANGUAGES=hi-IN
+```
+
+Needs the **Cloud Speech-to-Text API** enabled on the GCP project, usable by the same
+service account. If streaming can't start or fails mid-class, the board switches to the
+chunk path by itself. A Hindi model writes in Devanagari, so topic aliases should include
+Devanagari spellings — re-run `scripts.enrichment --overwrite` for chapters enriched earlier.
+
 ### Step 9 — Upload Approved Assets
 
 ```bash
@@ -283,7 +321,8 @@ Run **one chapter of History** end-to-end first. Verify. Then scale to more chap
 6. `build_visuals` — SerpAPI + Wikimedia + scoring
 7. `storage_sync` — Supabase upload
 8. `review_app` — Keep/Reject
-9. `live_server_v2` — WebSocket matching
+9. `build_storyboard` — per-topic storyboard (map, timeline, table, flow, facts, approved images)
+10. `live_server_v2` — WebSocket matching
 10. `classroom_ui_v2` — React scrapbook
 11. `learning_jobs` — nightly loop
 

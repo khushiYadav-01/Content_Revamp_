@@ -25,6 +25,7 @@ import os
 import json
 import uuid
 import time
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
@@ -37,7 +38,6 @@ from app.db.postgres import (
     connect_db, close_db,
     get_chapter_by_name, get_chapter_topics,
     get_approved_assets, get_topic_by_id,
-    get_topic_summary,
     create_live_session, end_live_session,
     save_transcript_log, save_feedback,
     get_pool,
@@ -46,8 +46,11 @@ from app.live.asr_stream import transcribe_chunk
 from app.live.matcher_v2 import (
     ChapterState, load_chapter, add_transcript_chunk,
     match_window, force_topic, reset_state, MatchResult,
+    advance_beat, force_beat,
 )
 from app.live.audio_upload import router as audio_router
+from app.live.asr_streaming import create_transcriber, collect_hints
+from app.live.stream_session import Utterance, on_transcript
 
 # ── Safe JSON serialization (UUID → str) ────────────────────────────────────
 def _safe(obj):
@@ -388,6 +391,39 @@ async def review_asset(asset_id: str, payload: dict):
 
 # ── WebSocket: Live Classroom ──────────────────────────────────────────────────
 
+# Fire-and-forget DB writes (logging must never delay the board).
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _run_in_background(coro) -> None:
+    async def _guarded():
+        try:
+            await coro
+        except Exception as exc:
+            print(f"[ws] background write failed: {exc}")
+
+    task = asyncio.create_task(_guarded())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
+def _show_payload(state: ChapterState, result: MatchResult, source: str | None = None) -> dict:
+    """'show' message, built from content already in memory (no DB round-trip)."""
+    content = state.content.get(result.topic_id, {})
+    payload = {
+        "action":     "show",
+        "topic_id":   result.topic_id,
+        "topic_text": result.topic_text,
+        "score":      round(result.score, 3),
+        "assets":     content.get("assets", []),
+        "summary":    content.get("summary", {}),
+        "beat_id":    state.current_beat_id,
+    }
+    if source:
+        payload["source"] = source
+    return _safe(payload)
+
+
 @app.websocket("/ws/live/{session_id}")
 async def live_classroom(
     websocket: WebSocket,
@@ -402,21 +438,35 @@ async def live_classroom(
       Plain text          = new ASR transcript chunk (5-10 seconds of speech)
       {"action":"reset"}  = reset matching state (same chapter, new session)
       {"action":"force_topic","topic_id":"uuid"} = teacher selects topic manually
+      {"action":"force_beat","beat_id":"b2"}     = teacher taps a storyboard beat
       {"action":"end_session"} = teacher ends class
       "ping"              = heartbeat
+      {"action":"audio_start","sample_rate":16000} = mic on; binary frames follow
+      <binary>            = 16-bit mono PCM, ~100 ms per frame (streaming ASR)
+      {"action":"audio_stop"} = mic off
 
     Server → Client messages (JSON):
       {"action":"ready","topics":[...]}
-          Sent once after chapter loads. Topics list for the topic panel.
+          Sent once after chapter loads. Each topic carries its assets, summary
+          and storyboard, so the board can preload everything before class.
 
-      {"action":"show","topic_id":"...","topic_text":"...","score":0.87,"assets":[...]}
+      {"action":"show","topic_id":"...","topic_text":"...","score":0.87,"assets":[...],"beat_id":"b1"}
           Switch the displayed visuals to this topic.
+
+      {"action":"beat","topic_id":"...","beat_id":"b3"}
+          Same topic — move the storyboard to this beat.
 
       {"action":"keep"}
           Still confident about current topic — no UI change needed.
 
       {"action":"blank"}
           No confident match — clear the display.
+
+      {"action":"transcript","text":"...","final":false}
+          What the streaming ASR is hearing (live caption).
+
+      {"action":"asr_fallback","message":"..."}
+          Streaming ASR failed — the board should switch to 7-second chunk uploads.
 
       {"action":"pong"}
           Heartbeat response.
@@ -450,15 +500,68 @@ async def live_classroom(
     if chapter:
         db_session_id = await create_live_session(str(chapter["id"]))
 
+    # ── Streaming ASR (None → the board uploads 7-second chunks instead) ─────
+    transcriber = create_transcriber()
+    audio_queue: asyncio.Queue | None = None
+    asr_task: asyncio.Task | None = None
+
+    async def run_streaming_asr(sample_rate: int, queue: asyncio.Queue) -> None:
+        """Consume transcripts for this class and move the board as they arrive."""
+        utterance = Utterance()
+        hints = collect_hints(chapter_state.metadata, chapter_state.aliases, chapter_state.content)
+        try:
+            async for transcript in transcriber.stream(queue, sample_rate, hints):
+                for event in on_transcript(chapter_state, utterance, transcript.text, transcript.final):
+                    if event.kind == "show":
+                        await websocket.send_json(_show_payload(chapter_state, event.result))
+                    else:
+                        await websocket.send_json({
+                            "action":   "beat",
+                            "topic_id": chapter_state.current_topic_id,
+                            "beat_id":  event.beat_id,
+                        })
+                await websocket.send_json({
+                    "action": "transcript", "text": transcript.text, "final": transcript.final,
+                })
+                if transcript.final and db_session_id:
+                    _run_in_background(save_transcript_log(
+                        session_id=db_session_id,
+                        window_text=transcript.text[-500:],
+                        top_topic_id=chapter_state.current_topic_id,
+                        top_score=None,
+                        shown_topic_id=chapter_state.current_topic_id,
+                    ))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[ws] streaming ASR failed in session {session_id}: {exc}")
+            try:
+                await websocket.send_json({"action": "asr_fallback", "message": str(exc)[:200]})
+            except Exception:
+                pass
+
+    async def stop_streaming_asr() -> None:
+        nonlocal audio_queue, asr_task
+        if audio_queue is not None:
+            audio_queue.put_nowait(None)      # lets the provider flush the last words
+        if asr_task is not None:
+            try:
+                await asyncio.wait_for(asr_task, timeout=3)
+            except Exception:
+                asr_task.cancel()
+        audio_queue, asr_task = None, None
+
     # ── Send "ready" with topic list ──────────────────────────────────────────
     await websocket.send_json({
         "action": "ready",
+        "asr":    "stream" if transcriber else "chunk",
         "topics": [
-            {
+            _safe({
                 "topic_id":   m["topic_id"],
                 "topic_text": m["topic_text"],
                 "order_index": m["order_index"],
-            }
+                **chapter_state.content.get(m["topic_id"], {}),
+            })
             for m in chapter_state.metadata
         ],
     })
@@ -468,7 +571,17 @@ async def live_classroom(
     # ── Message loop ──────────────────────────────────────────────────────────
     try:
         while True:
-            raw = await websocket.receive_text()
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+
+            # ── Mic audio (streaming ASR) ─────────────────────────────────────
+            if message.get("bytes") is not None:
+                if audio_queue is not None:
+                    audio_queue.put_nowait(message["bytes"])
+                continue
+
+            raw = message.get("text") or ""
 
             # ── Heartbeat ─────────────────────────────────────────────────────
             if raw.strip() == "ping":
@@ -480,6 +593,23 @@ async def live_classroom(
                 msg = json.loads(raw)
                 action = msg.get("action", "")
 
+                if action == "audio_start":
+                    await stop_streaming_asr()
+                    if transcriber:
+                        audio_queue = asyncio.Queue()
+                        asr_task = asyncio.create_task(
+                            run_streaming_asr(int(msg.get("sample_rate", 16000)), audio_queue)
+                        )
+                    else:
+                        await websocket.send_json({
+                            "action": "asr_fallback", "message": "streaming ASR is not configured",
+                        })
+                    continue
+
+                if action == "audio_stop":
+                    await stop_streaming_asr()
+                    continue
+
                 if action == "reset":
                     reset_state(chapter_state)
                     chapter_state.transcript_chunks = []   # clear rolling window too
@@ -490,26 +620,22 @@ async def live_classroom(
                     result = force_topic(chapter_state, msg.get("topic_id", ""))
                     chapter_state.transcript_chunks = []  # clear window so old words don't interfere
                     if result.action == "show":
-                        assets  = await get_approved_assets(result.topic_id)
-                        summary = await get_topic_summary(result.topic_id)
-                        await websocket.send_json(_safe({
-                            "action":     "show",
-                            "topic_id":   result.topic_id,
-                            "topic_text": result.topic_text,
-                            "score":      result.score,
-                            "assets":     assets,
-                            "summary":    summary,
-                            "source":     "teacher_override",
-                        }))
+                        await websocket.send_json(
+                            _show_payload(chapter_state, result, source="teacher_override")
+                        )
                         # Log feedback
                         if db_session_id:
-                            await save_feedback(
+                            _run_in_background(save_feedback(
                                 session_id=db_session_id,
                                 transcript_snippet=None,
                                 shown_topic_id=result.topic_id,
                                 correct_topic_id=result.topic_id,
                                 was_correct=True,
-                            )
+                            ))
+                    continue
+
+                if action == "force_beat":
+                    force_beat(chapter_state, str(msg.get("beat_id", "")))
                     continue
 
                 if action == "end_session":
@@ -534,37 +660,39 @@ async def live_classroom(
             # Match against chapter topics (pure numpy, no DB/LLM)
             result: MatchResult = match_window(chapter_state, window_text)
 
-            # Log every window
+            # Send response
+            if result.action == "show":
+                await websocket.send_json(_show_payload(chapter_state, result))
+
+            elif chapter_state.current_topic_id:
+                # Same topic — did the teacher move on to another beat of its storyboard?
+                # Only the newest chunk is checked, so an old mention can't pull the board back.
+                beat_id = advance_beat(chapter_state, chunk)
+                if beat_id:
+                    await websocket.send_json({
+                        "action":   "beat",
+                        "topic_id": chapter_state.current_topic_id,
+                        "beat_id":  beat_id,
+                    })
+
+            # Log every window (after sending, and off the hot path)
             if db_session_id:
-                await save_transcript_log(
+                _run_in_background(save_transcript_log(
                     session_id=db_session_id,
                     window_text=window_text[-500:],   # truncate for storage
                     top_topic_id=result.topic_id,
                     top_score=result.score if result.score > 0 else None,
                     shown_topic_id=result.topic_id if result.action == "show" else chapter_state.current_topic_id,
-                )
+                ))
 
-            # Send response
-            if result.action == "show":
-                assets  = await get_approved_assets(result.topic_id)
-                summary = await get_topic_summary(result.topic_id)
-                await websocket.send_json(_safe({
-                    "action":     "show",
-                    "topic_id":   result.topic_id,
-                    "topic_text": result.topic_text,
-                    "score":      round(result.score, 3),
-                    "assets":     assets,
-                    "summary":    summary,
-                }))
-
-            elif result.action == "keep":
+            if result.action == "keep":
                 # No UI change needed — but send score update for debug panel
                 await websocket.send_json({
                     "action": "keep",
                     "score":  round(result.score, 3),
                 })
 
-            else:  # blank
+            elif result.action == "blank":
                 await websocket.send_json({"action": "blank"})
 
     except WebSocketDisconnect:
@@ -576,6 +704,8 @@ async def live_classroom(
         except Exception:
             pass
     finally:
+        if asr_task is not None:
+            asr_task.cancel()
         if db_session_id:
             try:
                 await end_live_session(db_session_id)

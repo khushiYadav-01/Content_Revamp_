@@ -277,6 +277,68 @@ async def get_topic_summary(topic_id: str) -> dict:
         }
 
 
+async def get_chapter_live_content(topic_ids: list[str]) -> dict[str, dict]:
+    """
+    Everything the board needs for a chapter, loaded once at class start:
+      { topic_id: {"assets": [...approved], "summary": {...}, "storyboard": {...}|None} }
+
+    Two queries for the whole chapter, so nothing is fetched while the teacher
+    is speaking. `to_jsonb(t)` is used so optional columns (summary, storyboard)
+    that an older database does not have yet simply come back missing.
+    """
+    import json as _json
+
+    def _as_json(value, default):
+        if value is None:
+            return default
+        if isinstance(value, (dict, list)):
+            return value
+        try:
+            return _json.loads(value)
+        except (TypeError, ValueError):
+            return default
+
+    content: dict[str, dict] = {
+        tid: {"assets": [], "summary": {}, "storyboard": None} for tid in topic_ids
+    }
+    if not topic_ids:
+        return content
+
+    async with get_pool().acquire() as conn:
+        topic_rows = await conn.fetch(
+            "SELECT t.id::text AS id, to_jsonb(t) AS row FROM topics t WHERE t.id = ANY($1::uuid[])",
+            topic_ids,
+        )
+        asset_rows = await conn.fetch(
+            """
+            SELECT id::text AS id, topic_id::text AS topic_id, asset_type, cdn_url,
+                   source_url, source, license, score, order_index, display_config
+            FROM assets
+            WHERE topic_id = ANY($1::uuid[]) AND status = 'approved'
+            ORDER BY score DESC NULLS LAST, order_index ASC
+            """,
+            topic_ids,
+        )
+
+    for r in topic_rows:
+        row = _as_json(r["row"], {})
+        content[r["id"]]["summary"] = {
+            "summary":     row.get("summary") or "",
+            "key_points":  _as_json(row.get("key_points"), []),
+            "time_period": row.get("time_period") or "",
+            "quick_fact":  row.get("quick_fact") or "",
+        }
+        content[r["id"]]["storyboard"] = _as_json(row.get("storyboard"), None)
+
+    for a in asset_rows:
+        asset = dict(a)
+        topic_id = asset.pop("topic_id")
+        asset["display_config"] = _as_json(asset["display_config"], {})
+        content[topic_id]["assets"].append(asset)
+
+    return content
+
+
 async def get_approved_assets(topic_id: str) -> list[dict]:
     """Get all approved assets for a topic, ordered by score desc."""
     async with get_pool().acquire() as conn:

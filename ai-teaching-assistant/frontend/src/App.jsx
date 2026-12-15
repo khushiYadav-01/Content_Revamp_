@@ -1,12 +1,15 @@
 /**
  * src/App.jsx — Visual Scrapbook v2
- * Cinematic classroom UI with summary cards + animated visuals
+ * Dark, board-style classroom UI. Topics with a storyboard fill the screen with
+ * one beat at a time; topics without one fall back to the summary card + images.
  */
 
-import { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence, useAnimationControls } from "framer-motion";
+import { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { useLiveClassSocket } from "./hooks/useWebSocket.js";
 import { useAudioRecorder } from "./hooks/useAudioRecorder.js";
+import { useAudioStreamer } from "./hooks/useAudioStreamer.js";
+import StoryboardStage from "./components/StoryboardStage.jsx";
 
 const API_BASE     = import.meta.env.VITE_API_BASE_URL || "";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
@@ -55,17 +58,30 @@ export default function App() {
   }, [selSubject]);
 
   const {
-    currentTopic, topicList, isConnected, isReady,
+    currentTopic, currentBeatId, selectBeat, topicList, isConnected, isReady,
     connectionError, sendTranscript, resetSession,
     forceTopicById, endSession,
+    asrMode, liveCaption, sendAudio, sendControl,
   } = useLiveClassSocket(
     activeSession ? SESSION_ID : null,
     activeSession?.subject,
     activeSession?.name,
   );
 
-  const { isRecording, startRecording, stopRecording, error: micError } =
-    useAudioRecorder({ sendTranscript, language: "hi" });
+  // Two ways to hear the teacher: streaming (low latency) when the server offers
+  // it, otherwise 7-second chunk uploads. Both hooks exist; one is in use.
+  const chunkMic  = useAudioRecorder({ sendTranscript, language: "hi" });
+  const streamMic = useAudioStreamer({ sendAudio, sendControl });
+  const mic = asrMode === "stream" ? streamMic : chunkMic;
+  const { isRecording, startRecording, stopRecording, error: micError } = mic;
+
+  // Streaming failed mid-class → carry on with chunk uploads without the teacher doing anything.
+  useEffect(() => {
+    if (asrMode === "chunk" && streamMic.isRecording) {
+      streamMic.stopRecording();
+      chunkMic.startRecording();
+    }
+  }, [asrMode, streamMic, chunkMic]);
 
   const handleStart = () => {
     if (!selSubject || !selChapter) return;
@@ -85,74 +101,93 @@ export default function App() {
   const diagrams = assets.filter(a => ["diagram","timeline"].includes(a.asset_type));
 
   return (
-    <div className="min-h-screen flex flex-col"
-         style={{ background: "linear-gradient(160deg,#fdf6e3 0%,#f0e0b8 100%)" }}>
+    <div className="min-h-screen flex flex-col text-slate-200"
+         style={{ background: "radial-gradient(1200px 600px at 15% -10%, #1b2a55 0%, transparent 60%), #0b1020" }}>
 
       {/* ── HEADER ─────────────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-30 border-b border-amber-200/80 shadow-sm"
-              style={{ background: "rgba(232,201,138,0.95)", backdropFilter: "blur(12px)" }}>
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-700 flex items-center justify-center shadow">
-              <span className="text-white text-xs font-bold">VS</span>
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0b1020]/85 backdrop-blur-md">
+        <div className="max-w-[1800px] mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-gradient-to-br from-amber-300 to-orange-500
+                            flex items-center justify-center shadow-lg shadow-orange-500/20">
+              <span className="text-slate-900 text-xs font-extrabold tracking-tight">VS</span>
             </div>
-            <div className="leading-tight">
-              <p className="font-bold text-stone-800 text-sm">Visual Scrapbook</p>
-              <p className="text-[10px] text-stone-500">Physics Wallah · Govt Exam Wallah</p>
+            <div className="leading-tight min-w-0">
+              <p className="font-bold text-white text-sm">Visual Scrapbook</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {activeSession
+                  ? `${activeSession.subject} › ${activeSession.name}`
+                  : "Physics Wallah · Govt Exam Wallah"}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <select value={selSubject}
-              onChange={e => { setSelSubject(e.target.value); if (activeSession) handleEnd(); }}
-              disabled={!!activeSession}
-              className="text-xs border border-amber-400 rounded-lg px-2.5 py-1.5 bg-white
-                         text-stone-700 font-medium focus:outline-none focus:ring-2
-                         focus:ring-amber-400 disabled:opacity-50 shadow-sm">
-              {subjects.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
-            </select>
-
-            <select value={selChapter}
-              onChange={e => setSelChapter(e.target.value)}
-              disabled={!!activeSession || !chapters.length}
-              className="text-xs border border-amber-400 rounded-lg px-2.5 py-1.5 bg-white
-                         text-stone-700 font-medium focus:outline-none focus:ring-2
-                         focus:ring-amber-400 disabled:opacity-50 shadow-sm max-w-[200px]">
-              {chapters.map(c => (
-                <option key={c.id} value={c.name}>
-                  {c.name.length > 36 ? c.name.slice(0,34)+"…" : c.name}{c.ready ? " ✓" : ""}
-                </option>
-              ))}
-            </select>
-
+          <div className="flex items-center gap-2">
             {!activeSession ? (
-              <button onClick={handleStart} disabled={!selChapter}
-                className="text-xs px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white
-                           font-semibold hover:bg-emerald-700 active:scale-95 transition-all
-                           shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
-                ▶ Start Class
-              </button>
+              <>
+                <select value={selSubject} aria-label="Subject"
+                  onChange={e => setSelSubject(e.target.value)}
+                  className="h-9 text-sm rounded-lg px-3 bg-white/5 border border-white/15 text-slate-200 font-medium
+                         focus:outline-none focus:ring-2 focus:ring-amber-400/60 disabled:opacity-50
+                         [&>option]:text-slate-900">
+                  {subjects.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
+                </select>
+
+                <select value={selChapter} aria-label="Chapter"
+                  onChange={e => setSelChapter(e.target.value)}
+                  disabled={!chapters.length}
+                  className="h-9 text-sm rounded-lg px-3 bg-white/5 border border-white/15 text-slate-200 font-medium
+                         focus:outline-none focus:ring-2 focus:ring-amber-400/60 disabled:opacity-50
+                         [&>option]:text-slate-900 max-w-[260px]">
+                  {chapters.map(c => (
+                    <option key={c.id} value={c.name}>
+                      {c.name.length > 36 ? c.name.slice(0,34)+"…" : c.name}{c.ready ? " ✓" : ""}
+                    </option>
+                  ))}
+                </select>
+
+                <button onClick={handleStart} disabled={!selChapter}
+                  className="h-9 text-sm px-4 rounded-lg bg-amber-400 text-slate-900 font-bold
+                             hover:bg-amber-300 active:scale-95 transition-all
+                             disabled:opacity-40 disabled:cursor-not-allowed">
+                  Start class
+                </button>
+              </>
             ) : (
-              <div className="flex items-center gap-1.5">
+              <>
                 <StatusPill isConnected={isConnected} isReady={isReady} error={connectionError} />
                 <MicBtn isRecording={isRecording} isReady={isReady}
                         onStart={startRecording} onStop={stopRecording} error={micError} />
-                <button onClick={resetSession}
-                  className="text-xs px-2.5 py-1.5 rounded-lg bg-white/70 border border-stone-300
-                             text-stone-600 hover:bg-white transition-colors">↺</button>
+                <button onClick={resetSession} title="Clear the board"
+                  className="h-9 text-sm px-3 rounded-lg bg-white/5 border border-white/15
+                             text-slate-300 hover:bg-white/10 transition-colors">Reset</button>
                 <button onClick={handleEnd}
-                  className="text-xs px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200
-                             text-red-600 hover:bg-red-100 transition-colors">■ End</button>
-              </div>
+                  className="h-9 text-sm px-3 rounded-lg bg-red-500/10 border border-red-400/30
+                             text-red-300 hover:bg-red-500/20 transition-colors">End class</button>
+              </>
             )}
           </div>
         </div>
       </header>
 
       {/* ── MAIN ────────────────────────────────────────────────────────────── */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5">
+      <main className={`flex-1 w-full mx-auto px-4 ${
+              currentTopic?.storyboard?.beats?.length ? "max-w-[1800px] py-3" : "max-w-7xl py-5"}`}>
         {!activeSession ? (
           <WelcomeScreen chapters={chapters} selChapter={selChapter} onStart={handleStart} />
+        ) : currentTopic?.storyboard?.beats?.length ? (
+          /* Topic has a storyboard — full-width stage, one beat at a time */
+          <div className="space-y-3">
+            <StoryboardStage topicText={currentTopic.topic_text}
+                             storyboard={currentTopic.storyboard}
+                             beatId={currentBeatId}
+                             onSelectBeat={selectBeat} />
+            {topicList.length > 0 && (
+              <TopicRail topics={topicList}
+                         currentId={currentTopic.topic_id}
+                         onSelect={forceTopicById} />
+            )}
+          </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[210px_1fr_210px] gap-4 items-start">
 
@@ -228,33 +263,20 @@ export default function App() {
         )}
       </main>
 
-      {/* ── FOOTER ──────────────────────────────────────────────────────────── */}
-      {activeSession && (
-        <footer className="border-t border-amber-200 px-4 py-1.5 text-xs text-stone-500"
-                style={{ background: "rgba(232,201,138,0.7)" }}>
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-            <span className="truncate max-w-[45%] font-medium">
-              {activeSession.subject} › {activeSession.name}
-            </span>
-            <AnimatePresence mode="wait">
-              {currentTopic && (
-                <motion.span key={currentTopic.topic_id}
-                  initial={{ opacity:0, y:4 }} animate={{ opacity:1, y:0 }}
-                  exit={{ opacity:0, y:-4 }}
-                  className="text-emerald-700 font-semibold truncate max-w-[45%]">
-                  ● {currentTopic.topic_text}
-                  {currentTopic.score && (
-                    <span className="text-stone-400 font-normal ml-1">
-                      ({Math.round(currentTopic.score*100)}%)
-                    </span>
-                  )}
-                </motion.span>
-              )}
-            </AnimatePresence>
-            <span>{topicList.length} topics</span>
-          </div>
-        </footer>
+      {/* ── LIVE CAPTION — what the streaming ASR is hearing ──────────────────── */}
+      {activeSession && isRecording && liveCaption?.text && (
+        <div aria-live="off"
+             className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-40 max-w-[70vw]
+                        flex items-center gap-2.5 px-4 py-2 rounded-full bg-black/70 border border-white/10
+                        backdrop-blur text-sm">
+          <span className="w-2 h-2 flex-shrink-0 rounded-full bg-red-400 animate-pulse" />
+          {/* a long sentence shows its latest words */}
+          <span className={`truncate ${liveCaption.final ? "text-slate-200" : "text-slate-400"}`}>
+            {liveCaption.text.length > 90 ? "…" + liveCaption.text.slice(-90) : liveCaption.text}
+          </span>
+        </div>
       )}
+
     </div>
   );
 }
@@ -494,61 +516,54 @@ function AnimatedPhoto({ img, index, alt }) {
 /* ── Topic rail ─────────────────────────────────────────────────────────────── */
 function TopicRail({ topics, currentId, onSelect }) {
   return (
-    <div className="bg-white/70 backdrop-blur-sm rounded-xl border border-amber-100
-                    shadow-sm px-3 py-2.5">
-      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-2">
-        Chapter Topics — tap to jump
-      </p>
-      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-        {topics.map((t, i) => {
-          const active = t.topic_id === currentId;
-          return (
-            <motion.button key={t.topic_id}
-              onClick={() => onSelect(t.topic_id)}
-              whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
-              className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-all
-                ${active
-                  ? "bg-amber-400 text-stone-800 border-amber-500 shadow-sm"
-                  : "bg-stone-50 text-stone-600 border-stone-200 hover:bg-amber-50 hover:border-amber-300"
-                }`}
-              title={t.topic_text}>
-              <span className="text-[9px] text-stone-400 mr-1">{i+1}.</span>
-              {t.topic_text.length > 24 ? t.topic_text.slice(0,22)+"…" : t.topic_text}
-            </motion.button>
-          );
-        })}
-      </div>
-    </div>
+    <nav aria-label="Chapter topics"
+         className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-white/10
+                    bg-white/[0.04] px-3 py-2">
+      <span className="flex-shrink-0 pr-1 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">
+        Topics
+      </span>
+      {topics.map((t, i) => {
+        const active = t.topic_id === currentId;
+        return (
+          <button key={t.topic_id} type="button" onClick={() => onSelect(t.topic_id)}
+            aria-current={active ? "true" : undefined} title={t.topic_text}
+            className={`flex-shrink-0 text-sm px-3.5 py-1.5 rounded-full border font-medium transition-all
+              ${active
+                ? "bg-amber-400 text-slate-900 border-amber-300"
+                : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}`}>
+            <span className={`mr-1.5 tabular-nums ${active ? "text-slate-700" : "text-slate-500"}`}>{i+1}</span>
+            {t.topic_text.length > 26 ? t.topic_text.slice(0,24)+"…" : t.topic_text}
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
 /* ── Idle card ──────────────────────────────────────────────────────────────── */
 function IdleCard({ isReady, isConnected, chapterName }) {
-  const icon = !isConnected ? "⏳" : isReady ? "🎤" : "⚙️";
   const msg  = !isConnected ? "Connecting…"
-             : isReady      ? "Ready! Press Mic and start teaching"
+             : isReady      ? "Turn on the mic and start teaching"
              : `Loading "${chapterName}"…`;
 
   return (
     <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }}
-                className="mx-auto max-w-xl w-full">
-      <div className="bg-white/60 backdrop-blur-sm rounded-2xl shadow-xl border border-amber-100
-                      p-10 text-center">
-        <motion.div animate={{ scale:[1,1.08,1] }}
-                    transition={{ repeat: Infinity, duration:2 }}
-                    className="text-5xl mb-4">{icon}</motion.div>
-        <p className="font-bold text-stone-700 text-lg mb-1">{msg}</p>
-        <p className="text-sm text-stone-400">
-          {isReady ? "Cards appear automatically as you speak." : "Loading embeddings…"}
-        </p>
-        <div className="mt-6 space-y-2 opacity-25">
-          {[70,100,55,80,45].map((w,i) => (
-            <motion.div key={i} className="h-2.5 bg-stone-300 rounded-full mx-auto"
-              animate={{ opacity:[0.4,1,0.4] }}
-              transition={{ repeat: Infinity, duration:1.8, delay:i*0.2 }}
-              style={{ width:`${w}%` }} />
+                className="mx-auto max-w-2xl w-full">
+      <div className="rounded-3xl border border-white/10 bg-white/[0.04] px-8 py-14 text-center">
+        {/* sound bars */}
+        <div className="flex items-end justify-center gap-1.5 h-12 mb-6" aria-hidden="true">
+          {[0.5, 0.9, 0.6, 1, 0.7, 0.4].map((h, i) => (
+            <motion.span key={i} className="w-1.5 rounded-full bg-amber-400"
+              animate={{ height: isReady ? [`${h*30}%`, `${h*100}%`, `${h*30}%`] : "20%" }}
+              transition={{ repeat: Infinity, duration: 1.1, delay: i * 0.12, ease: "easeInOut" }} />
           ))}
         </div>
+        <p className="font-bold text-white text-2xl mb-2">{msg}</p>
+        <p className="text-slate-400">
+          {isReady
+            ? "Say the topic name and its visuals appear on the board."
+            : "Getting the chapter's visuals ready…"}
+        </p>
       </div>
     </motion.div>
   );
@@ -560,27 +575,43 @@ function WelcomeScreen({ chapters, selChapter, onStart }) {
   const ready = ch?.ready;
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[70vh] gap-8 px-4 text-center">
-      <motion.div initial={{ scale:.9, opacity:0 }}
-                  animate={{ scale:1, opacity:1, transition:{ duration:.4 } }}
-                  className="w-20 h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600
-                             shadow-xl flex items-center justify-center text-4xl rotate-3">
-        📚
-      </motion.div>
+    <div className="flex flex-col items-center justify-center min-h-[72vh] gap-7 px-4 text-center">
+      <motion.p initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }}
+                className="text-xs font-bold uppercase tracking-[0.22em] text-amber-300">
+        Live lecture board
+      </motion.p>
 
-      <motion.div initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0, transition:{ delay:.15 } }}>
-        <h1 className="text-2xl font-bold text-stone-800">Visual Scrapbook</h1>
-      </motion.div>
+      <motion.h1 initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0, transition:{ delay:.08 } }}
+                 className="font-extrabold tracking-tight text-white leading-[1.05]
+                            text-[clamp(36px,5.2vw,84px)]">
+        You teach.<br />
+        <span className="bg-gradient-to-r from-amber-300 to-orange-400 bg-clip-text text-transparent">
+          The board follows.
+        </span>
+      </motion.h1>
 
-      <motion.button initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0, transition:{ delay:.25 } }}
-        whileHover={{ scale: ready ? 1.04 : 1 }} whileTap={{ scale: ready ? .97 : 1 }}
-        onClick={onStart} disabled={!ready}
-        className={`px-10 py-3.5 rounded-2xl font-bold text-base shadow-lg transition-all
-          ${ready
-            ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white hover:shadow-xl"
-            : "bg-stone-200 text-stone-400 cursor-not-allowed"}`}>
-        {ready ? "▶ Start Class" : "Select a ready chapter ✓"}
-      </motion.button>
+      <motion.p initial={{ opacity:0 }} animate={{ opacity:1, transition:{ delay:.18 } }}
+                className="max-w-xl text-slate-400 text-lg">
+        Pick a chapter, start the class and speak. Maps, timelines and key facts
+        appear the moment you name a topic.
+      </motion.p>
+
+      <motion.div initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0, transition:{ delay:.26 } }}
+                  className="flex flex-col items-center gap-3">
+        <motion.button whileHover={{ scale: ready ? 1.03 : 1 }} whileTap={{ scale: ready ? .97 : 1 }}
+          onClick={onStart} disabled={!ready}
+          className={`px-9 py-4 rounded-2xl font-bold text-lg transition-all
+            ${ready
+              ? "bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-xl shadow-amber-500/20"
+              : "bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed"}`}>
+          {ready ? "Start class" : "Pick a chapter marked ✓"}
+        </motion.button>
+        {selChapter && (
+          <p className="text-sm text-slate-500">
+            {selChapter}{ch?.topic_count ? ` · ${ch.topic_count} topics` : ""}
+          </p>
+        )}
+      </motion.div>
     </div>
   );
 }
@@ -590,17 +621,16 @@ function PanelHead({ icon, text }) {
   return (
     <div className="flex items-center gap-1.5 mb-1">
       <span className="text-sm">{icon}</span>
-      <span className="text-xs font-semibold text-stone-500 truncate">{text}</span>
+      <span className="text-xs font-semibold text-slate-300 truncate">{text}</span>
     </div>
   );
 }
 
 function EmptySide({ icon, text }) {
   return (
-    <div className="rounded-xl border-2 border-dashed border-amber-200 p-5
-                    text-center opacity-40">
+    <div className="rounded-xl border-2 border-dashed border-white/15 p-5 text-center opacity-60">
       <div className="text-xl mb-1">{icon}</div>
-      <p className="text-xs text-stone-400">{text}</p>
+      <p className="text-xs text-slate-400">{text}</p>
     </div>
   );
 }
@@ -631,17 +661,17 @@ function MapStatic({ config }) {
 }
 
 function StatusPill({ isConnected, isReady, error }) {
-  const label = error ? "Error" : isReady ? "Ready ✓" : isConnected ? "Loading…" : "Connecting…";
-  const cls   = error   ? "bg-red-100 text-red-700 border-red-200"
-              : isReady ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-              :           "bg-amber-100 text-amber-700 border-amber-200";
-  const dot   = error   ? "bg-red-500"
-              : isReady ? "bg-emerald-500 animate-pulse"
-              :           "bg-amber-500 animate-pulse";
+  const label = error ? "Error" : isReady ? "Ready" : isConnected ? "Loading…" : "Connecting…";
+  const cls   = error   ? "bg-red-500/10 text-red-300 border-red-400/30"
+              : isReady ? "bg-emerald-500/10 text-emerald-300 border-emerald-400/30"
+              :           "bg-amber-500/10 text-amber-300 border-amber-400/30";
+  const dot   = error   ? "bg-red-400"
+              : isReady ? "bg-emerald-400"
+              :           "bg-amber-400 animate-pulse";
   return (
-    <span className={`inline-flex items-center gap-1 text-xs px-2.5 py-1
-                      rounded-full font-medium border ${cls}`} title={error||label}>
-      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+    <span className={`inline-flex items-center gap-1.5 h-9 text-sm px-3
+                      rounded-lg font-medium border ${cls}`} title={error||label}>
+      <span className={`w-2 h-2 rounded-full ${dot}`} />
       {label}
     </span>
   );
@@ -649,23 +679,22 @@ function StatusPill({ isConnected, isReady, error }) {
 
 function MicBtn({ isRecording, isReady, onStart, onStop, error }) {
   return (
-    <motion.button whileTap={{ scale:.93 }}
+    <motion.button whileTap={{ scale:.95 }}
       onClick={isRecording ? onStop : onStart}
       disabled={!isReady}
-      title={error || (isRecording ? "Stop mic" : "Start mic")}
-      className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-semibold
-        transition-all border shadow-sm
+      title={error || (isRecording ? "Stop the mic" : "Start the mic")}
+      className={`flex items-center gap-2 h-9 text-sm px-4 rounded-lg font-bold transition-all border
         ${isRecording
-          ? "bg-red-500 text-white border-red-600 animate-pulse"
-          : "bg-white text-stone-700 border-stone-300 hover:bg-amber-50 hover:border-amber-400"}
+          ? "bg-red-500 text-white border-red-400"
+          : "bg-amber-400 text-slate-900 border-amber-300 hover:bg-amber-300"}
         disabled:opacity-40 disabled:cursor-not-allowed`}>
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         {isRecording
           ? <rect x="6" y="6" width="12" height="12" rx="2"/>
           : <path d="M12 1a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V5a4 4 0 0 1 4-4zm6 10.75a.75.75 0 0 1 .75.75 7 7 0 0 1-13.5 0 .75.75 0 0 1 1.5 0 5.5 5.5 0 0 0 11 0 .75.75 0 0 1 .75-.75zM11.25 19v2.25h-2a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-2V19h-1.5z"/>
         }
       </svg>
-      {isRecording ? "● Stop" : "🎤 Mic"}
+      {isRecording ? "Listening — stop" : "Start mic"}
     </motion.button>
   );
 }
