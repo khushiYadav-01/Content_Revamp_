@@ -17,6 +17,7 @@ build/
 .venv/
 venv/
 env/
+env.local
 
 # ── ChromaDB local vector store (old v1 — no longer used in live path) ───────
 backend/chroma_data/
@@ -43,3 +44,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+.env
+.env.*
+!.env.example
