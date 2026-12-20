@@ -1,0 +1,129 @@
+{
+  "subject": "History",
+  "chapter": "Indus Valley Civilization (demo)",
+  "topics": [
+    {
+      "topic_id": "demo-major-sites",
+      "topic_text": "Major sites",
+      "aliases": ["major sites", "pramukh sthal", "important sites", "प्रमुख स्थल", "मेजर साइट्स"],
+      "summary": "The Harappan sites stretch from Punjab and Sindh to Gujarat.",
+      "storyboard": {
+        "version": 1,
+        "beats": [
+          {"id": "b1", "type": "map", "title": "Where the sites are",
+           "caption": "The sites spread from Punjab and Sindh down to Gujarat.",
+           "triggers": ["harappa", "mohenjodaro", "mohenjo-daro", "हड़प्पा", "मोहनजोदड़ो"],
+           "data": {"places": [
+             {"name": "Harappa", "lat": 30.63, "lng": 72.87, "note": "Ravi river, Punjab"},
+             {"name": "Mohenjo-daro", "lat": 27.33, "lng": 68.14, "note": "Indus river, Sindh"},
+             {"name": "Kalibangan", "lat": 29.47, "lng": 74.13, "note": "Ghaggar river, Rajasthan"},
+             {"name": "Rakhigarhi", "lat": 29.29, "lng": 76.11, "note": "Haryana"},
+             {"name": "Dholavira", "lat": 23.89, "lng": 70.21, "note": "Rann of Kutch, Gujarat"},
+             {"name": "Lothal", "lat": 22.52, "lng": 72.25, "note": "Bhogava river, Gujarat"}
+           ]}},
+          {"id": "b2", "type": "timeline", "title": "When they were found",
+           "caption": "Harappa was found first, which is why it is called the Harappan civilization.",
+           "triggers": ["daya ram sahni", "1921", "banerji", "discovered", "khoj", "खोज"],
+           "data": {"events": [
+             {"label": "1921", "title": "Harappa", "detail": "Daya Ram Sahni"},
+             {"label": "1922", "title": "Mohenjo-daro", "detail": "R. D. Banerji"},
+             {"label": "1953", "title": "Kalibangan", "detail": "A. Ghosh"},
+             {"label": "1954", "title": "Lothal", "detail": "S. R. Rao"},
+             {"label": "1967", "title": "Dholavira", "detail": "J. P. Joshi"}
+           ]}},
+          {"id": "b3", "type": "compare", "title": "Site and its famous find",
+           "caption": "Match each site with its river and its best-known find.",
+           "triggers": ["great bath", "dockyard", "ploughed field", "lothal", "kalibangan", "लोथल", "कालीबंगा"],
+           "data": {"columns": ["Site", "River", "Famous for"], "rows": [
+             ["Harappa", "Ravi", "Granaries, cemetery R-37"],
+             ["Mohenjo-daro", "Indus", "Great Bath, Dancing Girl"],
+             ["Lothal", "Bhogava", "Dockyard"],
+             ["Kalibangan", "Ghaggar", "Ploughed field, fire altars"],
+             ["Dholavira", "—", "Water reservoirs, signboard"]
+           ]}},
+          {"id": "b4", "type": "key_facts", "title": "Remember for the exam", "caption": "",
+           "triggers": ["rakhigarhi", "unesco", "dholavira", "exam", "धोलावीरा", "राखीगढ़ी"],
+           "data": {"points": [
+             "Harappa was the first site to be excavated, in 1921.",
+             "Lothal had a dockyard and traded by sea.",
+             "Kalibangan gives the earliest evidence of a ploughed field.",
+             "Dholavira became a UNESCO World Heritage Site in 2021."
+           ]}}
+        ]
+      }
+    },
+    {
+      "topic_id": "demo-town-planning",
+      "topic_text": "Town planning",
+      "aliases": ["town planning", "nagar niyojan", "city planning", "नगर नियोजन", "टाउन प्लानिंग"],
+      "summary": "Harappan cities were planned on a grid with covered drains.",
+      "storyboard": {
+        "version": 1,
+        "beats": [
+          {"id": "b1", "type": "flow", "title": "How a city was laid out",
+           "caption": "The same plan repeats across the major sites.",
+           "triggers": ["layout", "grid", "streets", "sadak", "सड़क"],
+           "data": {"steps": [
+             {"title": "Citadel", "detail": "Raised western part with public buildings"},
+             {"title": "Lower town", "detail": "Homes on a grid of straight streets"},
+             {"title": "Drainage", "detail": "Covered drains along every street"}
+           ]}},
+          {"id": "b2", "type": "compare", "title": "Citadel and lower town",
+           "caption": "Two parts of the city, with different uses.",
+           "triggers": ["citadel", "lower town", "durg", "दुर्ग", "निचला नगर"],
+           "data": {"columns": ["Feature", "Citadel", "Lower town"], "rows": [
+             ["Position", "West, on a raised platform", "East, at ground level"],
+             ["Used for", "Public buildings", "Houses and workshops"],
+             ["Example", "Great Bath at Mohenjo-daro", "Grid streets at Mohenjo-daro"]
+           ]}},
+          {"id": "b3", "type": "key_facts", "title": "Drainage and bricks",
+           "caption": "The drainage system is the most asked feature.",
+           "triggers": ["drainage", "drain", "bricks", "nali", "नाली", "ईंट"],
+           "data": {"points": [
+             "Every house drain joined a covered street drain.",
+             "Drains had inspection holes for cleaning.",
+             "Burnt bricks of a standard ratio were used."
+           ]}}
+        ]
+      }
+    },
+    {
+      "topic_id": "demo-trade",
+      "topic_text": "Trade and economy",
+      "aliases": ["trade", "trade and economy", "vyapar", "arthvyavastha", "व्यापार", "अर्थव्यवस्था"],
+      "summary": "The Harappans traded by land and sea, as far as Mesopotamia.",
+      "storyboard": {
+        "version": 1,
+        "beats": [
+          {"id": "b1", "type": "map", "title": "Trade links",
+           "caption": "Goods moved between the Indus cities and Mesopotamia.",
+           "triggers": ["mesopotamia", "meluha", "sea trade", "मेसोपोटामिया", "मेलुहा"],
+           "data": {"places": [
+             {"name": "Lothal", "lat": 22.52, "lng": 72.25, "note": "Port with a dockyard"},
+             {"name": "Mohenjo-daro", "lat": 27.33, "lng": 68.14, "note": "Major trading city"},
+             {"name": "Shortughai", "lat": 37.3, "lng": 69.5, "note": "Outpost near lapis lazuli mines"},
+             {"name": "Ur (Mesopotamia)", "lat": 30.96, "lng": 46.1, "note": "Indus seals found here"}
+           ]}},
+          {"id": "b2", "type": "compare", "title": "What came from where",
+           "caption": "Raw materials were brought from distant regions.",
+           "triggers": ["lapis lazuli", "copper", "khetri", "imports", "तांबा", "आयात"],
+           "data": {"columns": ["Material", "Source"], "rows": [
+             ["Lapis lazuli", "Badakhshan (Afghanistan)"],
+             ["Copper", "Khetri (Rajasthan)"],
+             ["Gold", "Kolar (Karnataka)"],
+             ["Tin", "Afghanistan"]
+           ]}},
+          {"id": "b3", "type": "key_facts", "title": "How they traded",
+           "caption": "",
+           "triggers": ["barter", "seals", "weights", "मुहर", "वस्तु विनिमय"],
+           "data": {"points": [
+             "Trade was by barter; no coins have been found.",
+             "Weights followed a standard system based on 16.",
+             "Seals, mostly of steatite, marked goods.",
+             "Mesopotamian texts call the Indus region Meluha."
+           ]}}
+        ]
+      }
+    }
+  ]
+}

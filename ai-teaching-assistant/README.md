@@ -133,7 +133,25 @@ In class the board shows one beat at a time and moves to the beat whose trigger
 words the teacher says; the teacher can also tap a beat or use ← / → (or a clicker).
 Preview the board without a backend at `http://localhost:5173/demo`.
 
-### Live speech-to-text (streaming)
+### The board follows the teacher
+
+In class the board behaves like an explainer video that follows the narration (`backend/app/live/follow.py`):
+
+- **No announcement needed.** "Ab hum X padhenge" still switches at once, but the topic also changes
+  when the teacher says its name, or two words that belong only to that topic, within 15 seconds.
+- **The right beat.** The board moves to the beat most of the spoken words belong to.
+- **Piece by piece.** Every beat has `parts`: for each element (map pin, timeline event, table row,
+  step, fact) the words that reveal it. The element appears when one of them is spoken; on a map the
+  camera flies to the place. Tapping a beat, or using the arrow keys, shows all of it.
+
+Storyboards built before `parts` existed still work: place names, years and the first cell of a row
+are used automatically. Re-run `scripts.build_storyboard --overwrite` to get keys written for each fact.
+
+**Try it without a database or Google account:** `python scripts/demo_server.py` in `backend`,
+`npm run dev:demo` in `frontend`, then open `http://localhost:5173/?debug=1` and type what the
+teacher would say.
+
+## Live speech-to-text (streaming)
 
 In class the mic is streamed to the server as raw PCM over the class WebSocket and
 transcribed with Google Cloud Speech-to-Text v2. Matching runs on the interim

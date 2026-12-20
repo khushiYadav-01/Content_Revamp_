@@ -9,12 +9,15 @@
  *     (the server sends a "beat" message), or
  *   - by hand: tap a chip, or use ← / → or a presenter clicker (PageUp/PageDown).
  *
+ * Inside a beat, elements appear one by one as the teacher talks about them
+ * (the server sends "reveal"); picking a beat by hand shows all of it.
+ *
  * Structured beats (facts, timeline, map, comparison, flow) are drawn here from
  * data, so they are always sharp and need no download. Each beat type has its
  * own accent colour, so the board visibly changes as the lesson moves on.
  */
 
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 // Mapbox is heavy; load it only when a map beat is first shown.
@@ -30,61 +33,90 @@ const THEME = {
   image:     { label: "Picture",   text: "text-rose-300",    solid: "bg-rose-400",    soft: "bg-rose-400/10",    border: "border-rose-400/40",    glow: "bg-rose-500/20" },
 };
 
-const list = { animate: { transition: { staggerChildren: 0.09, delayChildren: 0.08 } } };
-const item = {
-  initial: { opacity: 0, y: 16 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.32, ease: "easeOut" } },
-};
+/* ── Reveal ─────────────────────────────────────────────────────────────────────
+   A beat builds up piece by piece. `shown` is the set of visible element
+   indexes (null = show everything) and `latest` is the one the teacher just
+   spoke about. A hidden element keeps its place as a faint empty slot, so the
+   layout never jumps when it appears. */
+
+const isShown = (shown, i) => !shown || shown.has(i);
+
+/** Motion props for element i: fade up on first paint (staggered), then follow `shown`. */
+function usePart(shown, latest) {
+  const first = useRef(true);
+  useEffect(() => { first.current = false; }, []);
+  return (i) => {
+    const visible = isShown(shown, i);
+    return {
+      initial: { opacity: 0, y: 16 },
+      animate: { opacity: visible ? 1 : 0.28, y: 0, scale: latest === i ? [1.04, 1] : 1 },
+      transition: { duration: 0.35, ease: "easeOut", delay: first.current ? 0.08 + i * 0.08 : 0 },
+      "aria-hidden": visible ? undefined : true,
+    };
+  };
+}
+
+const hideUnless = (visible) => (visible ? undefined : { visibility: "hidden" });
+const LATEST = "ring-2 ring-white/70";
 
 /* ── Beat renderers ─────────────────────────────────────────────────────────── */
 
-function KeyFacts({ data, theme }) {
+function KeyFacts({ data, theme, shown, latest }) {
+  const part = usePart(shown, latest);
   return (
-    <motion.ol variants={list} initial="initial" animate="animate"
-               className="h-full flex flex-col justify-center gap-[2.4vh] list-none m-0 p-0">
+    <ol className="h-full flex flex-col justify-center gap-[2.4vh] list-none m-0 p-0">
       {data.points.map((point, i) => (
-        <motion.li key={i} variants={item}
-                   className={`flex items-center gap-5 rounded-2xl border ${theme.border} ${theme.soft} px-6 py-[1.6vh]`}>
+        <motion.li key={i} {...part(i)}
+                   className={`flex items-center gap-5 rounded-2xl border ${theme.border} ${theme.soft} px-6 py-[1.6vh]
+                               ${latest === i ? LATEST : ""}`}>
           <span className={`flex-shrink-0 font-extrabold tabular-nums ${theme.text} text-[clamp(22px,2.6vw,52px)]`}>
             {String(i + 1).padStart(2, "0")}
           </span>
-          <span className="text-slate-100 leading-snug text-[clamp(18px,2vw,40px)]">{point}</span>
+          <span style={hideUnless(isShown(shown, i))}
+                className="text-slate-100 leading-snug text-[clamp(18px,2vw,40px)]">{point}</span>
         </motion.li>
       ))}
-    </motion.ol>
+    </ol>
   );
 }
 
-function TimelineBeat({ data, theme }) {
+function TimelineBeat({ data, theme, shown, latest }) {
+  const part = usePart(shown, latest);
   return (
     <div className="h-full flex flex-col justify-center">
-      <motion.ol variants={list} initial="initial" animate="animate"
-                 className="relative grid gap-4 list-none m-0 p-0"
-                 style={{ gridTemplateColumns: `repeat(${data.events.length}, minmax(0, 1fr))` }}>
+      <ol className="relative grid gap-4 list-none m-0 p-0"
+          style={{ gridTemplateColumns: `repeat(${data.events.length}, minmax(0, 1fr))` }}>
         {/* axis, drawn through the middle of the year pills */}
         <div className="absolute left-0 right-0 top-[1.05em] h-[3px] rounded bg-white/15
                         text-[clamp(15px,1.5vw,28px)]" aria-hidden="true" />
-        {data.events.map((event, i) => (
-          <motion.li key={i} variants={item} className="relative flex flex-col items-center text-center">
-            <span className={`relative z-10 px-4 py-1 rounded-full font-extrabold whitespace-nowrap
-                              text-slate-900 ${theme.solid} text-[clamp(15px,1.5vw,28px)]`}>
-              {event.label}
-            </span>
-            <span className="w-[3px] h-6 bg-white/15" aria-hidden="true" />
-            <div className={`w-full rounded-2xl border ${theme.border} ${theme.soft} px-3 py-4`}>
-              <p className="font-bold text-white leading-snug text-[clamp(16px,1.7vw,34px)]">{event.title}</p>
-              {event.detail && (
-                <p className="mt-1 text-slate-300 leading-snug text-[clamp(12px,1.15vw,22px)]">{event.detail}</p>
-              )}
-            </div>
-          </motion.li>
-        ))}
-      </motion.ol>
+        {data.events.map((event, i) => {
+          const visible = isShown(shown, i);
+          return (
+            <motion.li key={i} {...part(i)} className="relative flex flex-col items-center text-center">
+              <span className={`relative z-10 px-4 py-1 rounded-full font-extrabold whitespace-nowrap
+                                text-[clamp(15px,1.5vw,28px)]
+                                ${visible ? `text-slate-900 ${theme.solid}` : "text-transparent bg-slate-600"}`}>
+                {event.label}
+              </span>
+              <span className="w-[3px] h-6 bg-white/15" aria-hidden="true" />
+              <div className={`w-full rounded-2xl border ${theme.border} ${theme.soft} px-3 py-4
+                               ${latest === i ? LATEST : ""}`}>
+                <div style={hideUnless(visible)}>
+                  <p className="font-bold text-white leading-snug text-[clamp(16px,1.7vw,34px)]">{event.title}</p>
+                  {event.detail && (
+                    <p className="mt-1 text-slate-300 leading-snug text-[clamp(12px,1.15vw,22px)]">{event.detail}</p>
+                  )}
+                </div>
+              </div>
+            </motion.li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
-function Compare({ data, theme }) {
+function Compare({ data, theme, shown, latest }) {
   return (
     <div className="h-full flex items-center">
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
@@ -102,17 +134,26 @@ function Compare({ data, theme }) {
             </tr>
           </thead>
           <tbody>
-            {data.rows.map((row, r) => (
-              <tr key={r} className={`border-t border-white/10 ${r % 2 ? "bg-white/[0.03]" : ""}`}>
-                {row.map((cell, c) => (
-                  <td key={c}
-                      className={`px-6 py-[1.5vh] leading-snug align-top
-                                  ${c === 0 ? "font-bold text-white" : "text-slate-300"}`}>
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {data.rows.map((row, r) => {
+              const visible = isShown(shown, r);
+              return (
+                <tr key={r} aria-hidden={visible ? undefined : true}
+                    className={`border-t border-white/10 transition-colors duration-700
+                                ${latest === r ? theme.soft : r % 2 ? "bg-white/[0.03]" : ""}`}>
+                  {row.map((cell, c) => (
+                    <td key={c}
+                        className={`px-6 py-[1.5vh] leading-snug align-top
+                                    ${c === 0 ? "font-bold text-white" : "text-slate-300"}`}>
+                      <motion.span className="block" initial={false}
+                                   animate={{ opacity: visible ? 1 : 0, x: visible ? 0 : -10 }}
+                                   transition={{ duration: 0.3, delay: visible ? c * 0.08 : 0 }}>
+                        {cell}
+                      </motion.span>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </motion.div>
@@ -120,21 +161,24 @@ function Compare({ data, theme }) {
   );
 }
 
-function Flow({ data, theme }) {
+function Flow({ data, theme, shown, latest }) {
+  const part = usePart(shown, latest);
   return (
-    <motion.ol variants={list} initial="initial" animate="animate"
-               className="h-full flex items-center justify-center gap-3 list-none m-0 p-0">
+    <ol className="h-full flex items-center justify-center gap-3 list-none m-0 p-0">
       {data.steps.map((step, i) => (
-        <motion.li key={i} variants={item} className="flex items-center gap-3 flex-1 min-w-0">
-          <div className={`flex-1 min-w-0 rounded-2xl border ${theme.border} ${theme.soft} px-4 py-6 text-center`}>
+        <motion.li key={i} {...part(i)} className="flex items-center gap-3 flex-1 min-w-0">
+          <div className={`flex-1 min-w-0 rounded-2xl border ${theme.border} ${theme.soft} px-4 py-6 text-center
+                           ${latest === i ? LATEST : ""}`}>
             <span className={`inline-flex items-center justify-center w-[2.2em] h-[2.2em] rounded-full mb-3
                               font-extrabold text-slate-900 ${theme.solid} text-[clamp(13px,1.2vw,24px)]`}>
               {i + 1}
             </span>
-            <p className="font-bold text-white leading-snug text-[clamp(17px,1.8vw,36px)]">{step.title}</p>
-            {step.detail && (
-              <p className="mt-2 text-slate-300 leading-snug text-[clamp(12px,1.15vw,22px)]">{step.detail}</p>
-            )}
+            <div style={hideUnless(isShown(shown, i))}>
+              <p className="font-bold text-white leading-snug text-[clamp(17px,1.8vw,36px)]">{step.title}</p>
+              {step.detail && (
+                <p className="mt-2 text-slate-300 leading-snug text-[clamp(12px,1.15vw,22px)]">{step.detail}</p>
+              )}
+            </div>
           </div>
           {i < data.steps.length - 1 && (
             <svg className={`flex-shrink-0 w-[clamp(20px,2.2vw,44px)] ${theme.text}`} viewBox="0 0 24 24"
@@ -145,7 +189,7 @@ function Flow({ data, theme }) {
           )}
         </motion.li>
       ))}
-    </motion.ol>
+    </ol>
   );
 }
 
@@ -158,17 +202,18 @@ function ImageBeat({ data, alt }) {
   );
 }
 
-function BeatBody({ beat, theme, topicText }) {
+function BeatBody({ beat, theme, topicText, shown, latest }) {
+  const reveal = { shown, latest };
   switch (beat.type) {
-    case "key_facts": return <KeyFacts data={beat.data} theme={theme} />;
-    case "timeline":  return <TimelineBeat data={beat.data} theme={theme} />;
-    case "compare":   return <Compare data={beat.data} theme={theme} />;
-    case "flow":      return <Flow data={beat.data} theme={theme} />;
+    case "key_facts": return <KeyFacts data={beat.data} theme={theme} {...reveal} />;
+    case "timeline":  return <TimelineBeat data={beat.data} theme={theme} {...reveal} />;
+    case "compare":   return <Compare data={beat.data} theme={theme} {...reveal} />;
+    case "flow":      return <Flow data={beat.data} theme={theme} {...reveal} />;
     case "image":     return <ImageBeat data={beat.data} alt={beat.title || topicText} />;
     case "map":
       return (
         <Suspense fallback={<div className="h-full rounded-2xl bg-white/5 animate-pulse" />}>
-          <MapBeat data={beat.data} />
+          <MapBeat data={beat.data} {...reveal} />
         </Suspense>
       );
     default:
@@ -178,11 +223,16 @@ function BeatBody({ beat, theme, topicText }) {
 
 /* ── Stage ──────────────────────────────────────────────────────────────────── */
 
-export default function StoryboardStage({ topicText, storyboard, beatId, onSelectBeat }) {
+export default function StoryboardStage({ topicText, storyboard, beatId, onSelectBeat, revealed, latestPart }) {
   const beats = storyboard.beats;
   const index = Math.max(0, beats.findIndex((b) => b.id === beatId));
   const beat  = beats[index];
   const theme = THEME[beat.type] || THEME.key_facts;
+
+  // Without `revealed` (the /demo page, old storyboards) the whole beat is visible.
+  const visible = revealed?.[beat.id];
+  const shown   = useMemo(() => (visible ? new Set(visible) : null), [visible]);
+  const latest  = latestPart?.[beat.id] ?? null;
 
   // ← / → and presenter clickers (PageUp / PageDown)
   useEffect(() => {
@@ -243,7 +293,7 @@ export default function StoryboardStage({ topicText, storyboard, beatId, onSelec
           <motion.div key={beat.id} className="h-full"
                       initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                       exit={{ opacity: 0, transition: { duration: 0.12 } }}>
-            <BeatBody beat={beat} theme={theme} topicText={topicText} />
+            <BeatBody beat={beat} theme={theme} topicText={topicText} shown={shown} latest={latest} />
           </motion.div>
         </AnimatePresence>
       </div>

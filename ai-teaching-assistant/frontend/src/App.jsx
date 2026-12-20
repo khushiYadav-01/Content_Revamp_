@@ -14,6 +14,8 @@ import StoryboardStage from "./components/StoryboardStage.jsx";
 const API_BASE     = import.meta.env.VITE_API_BASE_URL || "";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
 const SESSION_ID   = `sess_${Date.now()}`;
+// ?debug=1 adds a box to type what the teacher says — tests matching without a mic.
+const DEBUG        = new URLSearchParams(window.location.search).has("debug");
 
 /* ─── animation presets ────────────────────────────────────────────────────── */
 const SPRING = { type: "spring", stiffness: 300, damping: 28 };
@@ -58,7 +60,7 @@ export default function App() {
   }, [selSubject]);
 
   const {
-    currentTopic, currentBeatId, selectBeat, topicList, isConnected, isReady,
+    currentTopic, currentBeatId, revealed, latestPart, selectBeat, topicList, isConnected, isReady,
     connectionError, sendTranscript, resetSession,
     forceTopicById, endSession,
     asrMode, liveCaption, sendAudio, sendControl,
@@ -155,6 +157,7 @@ export default function App() {
               </>
             ) : (
               <>
+                {DEBUG && <TypeTranscript onSend={sendTranscript} disabled={!isReady} />}
                 <StatusPill isConnected={isConnected} isReady={isReady} error={connectionError} />
                 <MicBtn isRecording={isRecording} isReady={isReady}
                         onStart={startRecording} onStop={stopRecording} error={micError} />
@@ -181,6 +184,8 @@ export default function App() {
             <StoryboardStage topicText={currentTopic.topic_text}
                              storyboard={currentTopic.storyboard}
                              beatId={currentBeatId}
+                             revealed={revealed}
+                             latestPart={latestPart}
                              onSelectBeat={selectBeat} />
             {topicList.length > 0 && (
               <TopicRail topics={topicList}
@@ -657,6 +662,27 @@ function MapStatic({ config }) {
         </div>
       )}
     </div>
+  );
+}
+
+/* ── Debug: type a sentence instead of speaking it (?debug=1) ───────────────── */
+function TypeTranscript({ onSend, disabled }) {
+  const [text, setText] = useState("");
+  const submit = (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onSend(text.trim());
+    setText("");
+  };
+  return (
+    <form onSubmit={submit} className="hidden md:block">
+      <input value={text} onChange={e => setText(e.target.value)} disabled={disabled}
+        aria-label="Type what the teacher says"
+        placeholder="Type what the teacher says, press Enter"
+        className="h-9 w-[320px] text-sm rounded-lg px-3 bg-white/5 border border-dashed border-white/25
+                   text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2
+                   focus:ring-amber-400/60 disabled:opacity-50" />
+    </form>
   );
 }
 

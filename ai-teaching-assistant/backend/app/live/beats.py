@@ -1,7 +1,7 @@
 """
 app/live/beats.py
 ──────────────────
-Storyboard "beats" — the live side.
+Storyboard "beats" and their "parts" — the live side.
 
 A topic's storyboard is an ordered list of beats (key facts, timeline, map,
 comparison, flow, image). Each beat carries trigger words. While a topic is on
@@ -27,7 +27,71 @@ class BeatTrigger:
     pattern: re.Pattern
 
 
-def _compile_trigger(phrase: str) -> re.Pattern:
+MAX_PART_KEYS = 8
+
+
+def beat_elements(beat: dict) -> list:
+    """The pieces of a beat that are revealed one by one (pins, events, rows, steps, facts)."""
+    data = beat.get("data") or {}
+    field = {"key_facts": "points", "timeline": "events", "map": "places",
+             "compare": "rows", "flow": "steps"}.get(beat.get("type"))
+    return data.get(field) or [] if field else []
+
+
+def clean_keys(keys) -> list[str]:
+    """Lower-case, de-duplicate, drop very short words; add the unhyphenated spelling of a name."""
+    out: list[str] = []
+    for key in keys or []:
+        key = " ".join(unicodedata.normalize("NFC", str(key)).lower().split())
+        variants = [key]
+        if "-" in key:
+            variants += [key.replace("-", ""), key.replace("-", " ")]
+        for v in variants:
+            if len(v) >= 3 and v not in out:
+                out.append(v)
+    return out[:MAX_PART_KEYS]
+
+
+def auto_keys(beat_type: str, element) -> list[str]:
+    """Words that obviously name an element: a place's name, an event's year and title, a row's first cell."""
+    if beat_type == "map":
+        return [element.get("name", "")]
+    if beat_type == "timeline":
+        label = str(element.get("label", ""))
+        year  = re.match(r"\d{3,4}", label)
+        return [label, year.group(0) if year else "", element.get("title", "")]
+    if beat_type == "compare":
+        return [element[0]] if element else []
+    if beat_type == "flow":
+        return [element.get("title", "")]
+    return []
+
+
+def ensure_parts(storyboard: Optional[dict]) -> Optional[dict]:
+    """
+    Give every beat a `parts` list: for each element, the words that reveal it.
+
+    Keys written by the storyboard builder are kept and the obvious ones are
+    added, so storyboards saved before parts existed still reveal step by step. An element with no keys is
+    simply visible from the start.
+    """
+    if not storyboard:
+        return storyboard
+    beats = []
+    for beat in storyboard.get("beats", []):
+        elements = beat_elements(beat)
+        parts = beat.get("parts")
+        if not isinstance(parts, list) or len(parts) != len(elements):
+            parts = [[] for _ in elements]
+        merged = [
+            clean_keys(list(keys if isinstance(keys, list) else []) + auto_keys(beat["type"], el))
+            for keys, el in zip(parts, elements)
+        ]
+        beats.append({**beat, "parts": merged})
+    return {**storyboard, "beats": beats}
+
+
+def compile_phrase(phrase: str) -> re.Pattern:
     """
     Whole-word, case-insensitive match that also works for Devanagari.
 
@@ -47,7 +111,7 @@ def build_beat_index(storyboard: Optional[dict]) -> list[BeatTrigger]:
             phrase = unicodedata.normalize("NFC", str(phrase)).strip().lower()
             if len(phrase) < 3:
                 continue
-            index.append(BeatTrigger(beat["id"], phrase, _compile_trigger(phrase)))
+            index.append(BeatTrigger(beat["id"], phrase, compile_phrase(phrase)))
     return index
 
 
@@ -86,6 +150,7 @@ def resolve_storyboard(storyboard: Optional[dict], assets: list[dict]) -> Option
     """
     if not storyboard:
         return None
+    storyboard = ensure_parts(storyboard)
 
     by_id = {str(a.get("id")): a for a in assets}
     beats = []

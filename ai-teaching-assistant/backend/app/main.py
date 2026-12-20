@@ -44,13 +44,12 @@ from app.db.postgres import (
 )
 from app.live.asr_stream import transcribe_chunk
 from app.live.matcher_v2 import (
-    ChapterState, load_chapter, add_transcript_chunk,
-    match_window, force_topic, reset_state, MatchResult,
-    advance_beat, force_beat,
+    ChapterState, load_chapter,
+    force_topic, reset_state, MatchResult, force_beat,
 )
 from app.live.audio_upload import router as audio_router
 from app.live.asr_streaming import create_transcriber, collect_hints
-from app.live.stream_session import Utterance, on_transcript
+from app.live.follow import Follower, Event, revealed_for, reveal_all
 
 # ── Safe JSON serialization (UUID → str) ────────────────────────────────────
 def _safe(obj):
@@ -418,6 +417,8 @@ def _show_payload(state: ChapterState, result: MatchResult, source: str | None =
         "assets":     content.get("assets", []),
         "summary":    content.get("summary", {}),
         "beat_id":    state.current_beat_id,
+        # Which elements of each beat are already visible; the rest appear as they are spoken about
+        "revealed":   revealed_for(state, result.topic_id),
     }
     if source:
         payload["source"] = source
@@ -438,7 +439,7 @@ async def live_classroom(
       Plain text          = new ASR transcript chunk (5-10 seconds of speech)
       {"action":"reset"}  = reset matching state (same chapter, new session)
       {"action":"force_topic","topic_id":"uuid"} = teacher selects topic manually
-      {"action":"force_beat","beat_id":"b2"}     = teacher taps a storyboard beat
+      {"action":"force_beat","beat_id":"b2"}     = teacher taps a storyboard beat (shows all of it)
       {"action":"end_session"} = teacher ends class
       "ping"              = heartbeat
       {"action":"audio_start","sample_rate":16000} = mic on; binary frames follow
@@ -450,17 +451,19 @@ async def live_classroom(
           Sent once after chapter loads. Each topic carries its assets, summary
           and storyboard, so the board can preload everything before class.
 
-      {"action":"show","topic_id":"...","topic_text":"...","score":0.87,"assets":[...],"beat_id":"b1"}
+      {"action":"show","topic_id":"...","topic_text":"...","score":0.87,"assets":[...],"beat_id":"b1",
+       "revealed":{"b1":[0,2]}}
           Switch the displayed visuals to this topic.
 
       {"action":"beat","topic_id":"...","beat_id":"b3"}
           Same topic — move the storyboard to this beat.
 
       {"action":"keep"}
-          Still confident about current topic — no UI change needed.
+          A text chunk was heard and nothing on the board changes.
 
-      {"action":"blank"}
-          No confident match — clear the display.
+      {"action":"reveal","topic_id":"...","beat_id":"b1","parts":[0,2],"latest":2}
+          The teacher just spoke about element 2 of that beat (a map pin, a
+          timeline event, a table row…). `parts` is everything now visible in it.
 
       {"action":"transcript","text":"...","final":false}
           What the streaming ASR is hearing (live caption).
@@ -505,21 +508,36 @@ async def live_classroom(
     audio_queue: asyncio.Queue | None = None
     asr_task: asyncio.Task | None = None
 
+    # Follows the teacher through the storyboard: topic, beat, and element reveals
+    follower = Follower(chapter_state)
+
+    async def send_events(events: list[Event]) -> None:
+        for event in events:
+            if event.kind == "show":
+                await websocket.send_json(_show_payload(chapter_state, event.result))
+            elif event.kind == "beat":
+                await websocket.send_json({
+                    "action":   "beat",
+                    "topic_id": chapter_state.current_topic_id,
+                    "beat_id":  event.beat_id,
+                })
+            else:
+                await websocket.send_json({
+                    "action":   "reveal",
+                    "topic_id": chapter_state.current_topic_id,
+                    "beat_id":  event.beat_id,
+                    "parts":    event.parts,
+                    "latest":   event.latest,
+                })
+
     async def run_streaming_asr(sample_rate: int, queue: asyncio.Queue) -> None:
         """Consume transcripts for this class and move the board as they arrive."""
-        utterance = Utterance()
         hints = collect_hints(chapter_state.metadata, chapter_state.aliases, chapter_state.content)
         try:
             async for transcript in transcriber.stream(queue, sample_rate, hints):
-                for event in on_transcript(chapter_state, utterance, transcript.text, transcript.final):
-                    if event.kind == "show":
-                        await websocket.send_json(_show_payload(chapter_state, event.result))
-                    else:
-                        await websocket.send_json({
-                            "action":   "beat",
-                            "topic_id": chapter_state.current_topic_id,
-                            "beat_id":  event.beat_id,
-                        })
+                await send_events(
+                    follower.on_transcript(transcript.text, transcript.final, time.monotonic())
+                )
                 await websocket.send_json({
                     "action": "transcript", "text": transcript.text, "final": transcript.final,
                 })
@@ -612,6 +630,7 @@ async def live_classroom(
 
                 if action == "reset":
                     reset_state(chapter_state)
+                    follower.reset()
                     chapter_state.transcript_chunks = []   # clear rolling window too
                     await websocket.send_json({"action": "state_reset"})
                     continue
@@ -619,6 +638,7 @@ async def live_classroom(
                 if action == "force_topic":
                     result = force_topic(chapter_state, msg.get("topic_id", ""))
                     chapter_state.transcript_chunks = []  # clear window so old words don't interfere
+                    follower.reset()
                     if result.action == "show":
                         await websocket.send_json(
                             _show_payload(chapter_state, result, source="teacher_override")
@@ -635,7 +655,11 @@ async def live_classroom(
                     continue
 
                 if action == "force_beat":
-                    force_beat(chapter_state, str(msg.get("beat_id", "")))
+                    beat_id = str(msg.get("beat_id", ""))
+                    force_beat(chapter_state, beat_id)
+                    shown = reveal_all(chapter_state, beat_id)   # picked by hand → show all of it
+                    if shown:
+                        await send_events([shown])
                     continue
 
                 if action == "end_session":
@@ -654,46 +678,21 @@ async def live_classroom(
             if not chunk:
                 continue
 
-            # Build rolling 30-40s window
-            window_text = add_transcript_chunk(chapter_state, chunk)
+            # A finished piece of speech (7-second chunk mode, or typed in debug mode)
+            events = follower.on_transcript(chunk, True, time.monotonic())
+            await send_events(events)
+            if not events:
+                await websocket.send_json({"action": "keep"})   # heard it; nothing changes
 
-            # Match against chapter topics (pure numpy, no DB/LLM)
-            result: MatchResult = match_window(chapter_state, window_text)
-
-            # Send response
-            if result.action == "show":
-                await websocket.send_json(_show_payload(chapter_state, result))
-
-            elif chapter_state.current_topic_id:
-                # Same topic — did the teacher move on to another beat of its storyboard?
-                # Only the newest chunk is checked, so an old mention can't pull the board back.
-                beat_id = advance_beat(chapter_state, chunk)
-                if beat_id:
-                    await websocket.send_json({
-                        "action":   "beat",
-                        "topic_id": chapter_state.current_topic_id,
-                        "beat_id":  beat_id,
-                    })
-
-            # Log every window (after sending, and off the hot path)
+            # Log it (after sending, and off the hot path)
             if db_session_id:
                 _run_in_background(save_transcript_log(
                     session_id=db_session_id,
-                    window_text=window_text[-500:],   # truncate for storage
-                    top_topic_id=result.topic_id,
-                    top_score=result.score if result.score > 0 else None,
-                    shown_topic_id=result.topic_id if result.action == "show" else chapter_state.current_topic_id,
+                    window_text=chunk[-500:],   # truncate for storage
+                    top_topic_id=chapter_state.current_topic_id,
+                    top_score=None,
+                    shown_topic_id=chapter_state.current_topic_id,
                 ))
-
-            if result.action == "keep":
-                # No UI change needed — but send score update for debug panel
-                await websocket.send_json({
-                    "action": "keep",
-                    "score":  round(result.score, 3),
-                })
-
-            elif result.action == "blank":
-                await websocket.send_json({"action": "blank"})
 
     except WebSocketDisconnect:
         print(f"[ws] Client disconnected — session {session_id}")

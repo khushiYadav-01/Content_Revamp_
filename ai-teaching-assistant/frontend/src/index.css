@@ -107,6 +107,17 @@ body {
 }
 
 /* ── Scrollbar styling ──────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: #f5e6c8; }
-::-webkit-scrollbar-thumb { background: #d4a853; border-radius: 3px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 3px; }
+
+/* A map pin (or place name) landing when the teacher names the place */
+@keyframes pin-drop {
+  0%   { opacity: 0; transform: translateY(-28px) scale(0.7); }
+  70%  { opacity: 1; transform: translateY(3px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pin-drop { animation: pin-drop 0.45s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .pin-drop { animation: none; }
+}

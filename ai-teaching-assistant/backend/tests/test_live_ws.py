@@ -67,14 +67,12 @@ def test_topic_then_beat_follow_the_teacher(ws):
 
     ws.send_text("rajasthan ke bagor mein ye mile the")
     assert ws.receive_json() == {"action": "beat", "topic_id": T1, "beat_id": "b2"}
-    assert ws.receive_json()["action"] == "keep"
 
     ws.send_text("bagor ek bahut important site hai")           # same beat → no repeat
     assert ws.receive_json()["action"] == "keep"
 
     ws.send_text("isko middle stone age bhi kehte hain")
     assert ws.receive_json()["beat_id"] == "b1"
-    assert ws.receive_json()["action"] == "keep"
 
 
 def test_manual_beat_keeps_server_in_step(ws):
@@ -83,7 +81,8 @@ def test_manual_beat_keeps_server_in_step(ws):
     show = ws.receive_json()
     assert (show["source"], show["beat_id"]) == ("teacher_override", "b1")
 
-    ws.send_json({"action": "force_beat", "beat_id": "b2"})      # teacher taps the map
+    ws.send_json({"action": "force_beat", "beat_id": "b2"})      # teacher taps the map → all of it shows
+    assert ws.receive_json() == {"action": "reveal", "topic_id": T1, "beat_id": "b2", "parts": [0], "latest": None}
     ws.send_text("yahan se microliths mile the bahut saare")    # already on b2 → nothing to send
     assert ws.receive_json()["action"] == "keep"
 

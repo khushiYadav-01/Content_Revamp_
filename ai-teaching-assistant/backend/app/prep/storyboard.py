@@ -27,6 +27,10 @@ Beat types and their data:
     flow       {"steps": [{"title": str, "detail": str}]}
     image      {"asset_id": str}          (URL is resolved at class start)
 
+Every beat also has "parts": for each element (place, event, row, step, fact) the
+words that reveal it. In class an element appears when the teacher says one of
+its words, so the board builds up as the explanation goes on.
+
 Run after visual_builder + review, so approved images can be placed in beats:
     python -m scripts.build_storyboard --subject History --chapter "..."
 """
@@ -37,8 +41,9 @@ import json
 import re
 
 from app.db.postgres import get_pool
+from app.live.beats import ensure_parts
 
-STORYBOARD_VERSION = 1
+STORYBOARD_VERSION = 2      # 2: beats carry `parts` (per-element reveal keys)
 BEAT_TYPES   = ("key_facts", "timeline", "map", "compare", "flow", "image")
 MAX_BEATS    = 7
 MAX_PER_TYPE = 2      # variety: never more than two beats of the same kind
@@ -51,25 +56,34 @@ def _text(value, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
-def _clean_key_facts(data: dict) -> dict | None:
-    points = [_text(p, 180) for p in data.get("points", []) if _text(p, 180)]
-    return {"points": points[:5]} if len(points) >= 2 else None
+# Each cleaner returns (data, kept): the tidy data, and for every element it kept,
+# that element's position in the original list — so the per-element keys the
+# model wrote ("parts") stay lined up after bad elements are dropped.
+
+def _clean_key_facts(data: dict):
+    kept = [(i, _text(p, 180)) for i, p in enumerate(data.get("points", [])) if _text(p, 180)][:5]
+    if len(kept) < 2:
+        return None
+    return {"points": [p for _, p in kept]}, [i for i, _ in kept]
 
 
-def _clean_timeline(data: dict) -> dict | None:
-    events = []
-    for e in data.get("events", []):
+def _clean_timeline(data: dict):
+    kept = []
+    for i, e in enumerate(data.get("events", [])):
         if not isinstance(e, dict):
             continue
         label, title = _text(e.get("label"), 30), _text(e.get("title"), 80)
         if label and title:
-            events.append({"label": label, "title": title, "detail": _text(e.get("detail"), 160)})
-    return {"events": events[:7]} if len(events) >= 2 else None
+            kept.append((i, {"label": label, "title": title, "detail": _text(e.get("detail"), 160)}))
+    kept = kept[:7]
+    if len(kept) < 2:
+        return None
+    return {"events": [e for _, e in kept]}, [i for i, _ in kept]
 
 
-def _clean_map(data: dict) -> dict | None:
-    places = []
-    for p in data.get("places", []):
+def _clean_map(data: dict):
+    kept = []
+    for i, p in enumerate(data.get("places", [])):
         if not isinstance(p, dict):
             continue
         try:
@@ -79,30 +93,36 @@ def _clean_map(data: dict) -> dict | None:
         name = _text(p.get("name"), 60)
         in_range = -90 <= lat <= 90 and -180 <= lng <= 180
         if name and in_range and not (lat == 0 and lng == 0):
-            places.append({"name": name, "lat": lat, "lng": lng, "note": _text(p.get("note"), 120)})
-    return {"places": places[:10]} if places else None
+            kept.append((i, {"name": name, "lat": lat, "lng": lng, "note": _text(p.get("note"), 120)}))
+    kept = kept[:10]
+    if not kept:
+        return None
+    return {"places": [p for _, p in kept]}, [i for i, _ in kept]
 
 
-def _clean_compare(data: dict) -> dict | None:
+def _clean_compare(data: dict):
     columns = [_text(c, 40) for c in data.get("columns", []) if _text(c, 40)]
     if not 2 <= len(columns) <= 4:
         return None
-    rows = []
-    for row in data.get("rows", []):
-        if isinstance(row, list) and len(row) == len(columns):
-            rows.append([_text(cell, 120) for cell in row])
-    return {"columns": columns, "rows": rows[:6]} if len(rows) >= 2 else None
+    kept = [
+        (i, [_text(cell, 120) for cell in row])
+        for i, row in enumerate(data.get("rows", []))
+        if isinstance(row, list) and len(row) == len(columns)
+    ][:6]
+    if len(kept) < 2:
+        return None
+    return {"columns": columns, "rows": [r for _, r in kept]}, [i for i, _ in kept]
 
 
-def _clean_flow(data: dict) -> dict | None:
-    steps = []
-    for s in data.get("steps", []):
-        if not isinstance(s, dict):
-            continue
-        title = _text(s.get("title"), 60)
-        if title:
-            steps.append({"title": title, "detail": _text(s.get("detail"), 140)})
-    return {"steps": steps[:6]} if len(steps) >= 2 else None
+def _clean_flow(data: dict):
+    kept = []
+    for i, st in enumerate(data.get("steps", [])):
+        if isinstance(st, dict) and _text(st.get("title"), 60):
+            kept.append((i, {"title": _text(st.get("title"), 60), "detail": _text(st.get("detail"), 140)}))
+    kept = kept[:6]
+    if len(kept) < 2:
+        return None
+    return {"steps": [x for _, x in kept]}, [i for i, _ in kept]
 
 
 _CLEANERS = {
@@ -146,11 +166,14 @@ def normalize_storyboard(raw, valid_asset_ids: set[str]) -> dict | None:
             if asset_id not in valid_asset_ids or asset_id in used_assets:
                 continue
             used_assets.add(asset_id)
-            clean = {"asset_id": asset_id}
+            clean, parts = {"asset_id": asset_id}, []
         else:
-            clean = _CLEANERS[btype](data)
-            if clean is None:
+            cleaned = _CLEANERS[btype](data)
+            if cleaned is None:
                 continue
+            clean, kept = cleaned
+            raw_parts = item.get("parts") if isinstance(item.get("parts"), list) else []
+            parts = [raw_parts[i] if i < len(raw_parts) else [] for i in kept]
 
         triggers: list[str] = []
         for t in item.get("triggers", []) if isinstance(item.get("triggers"), list) else []:
@@ -169,11 +192,13 @@ def normalize_storyboard(raw, valid_asset_ids: set[str]) -> dict | None:
             "caption":  _text(item.get("caption"), 160),
             "triggers": triggers,
             "data":     clean,
+            "parts":    parts,
         })
 
     if not beats:
         return None
-    return {"version": STORYBOARD_VERSION, "beats": beats}
+    # Tidy the per-element keys and add the obvious ones (a place's name, an event's year…)
+    return ensure_parts({"version": STORYBOARD_VERSION, "beats": beats})
 
 
 def fallback_storyboard(key_points: list[str], assets: list[dict]) -> dict | None:
@@ -221,6 +246,10 @@ Beat types and the "data" each needs:
 Every beat also needs:
 - "title": at most 6 words
 - "caption": one sentence saying what the students should notice
+- "parts": one list per element of "data", in the same order (one per fact, event, place, row or step;
+  omit for "image"). Each list has 2-5 words the teacher would SAY when talking about THAT element —
+  its name, year, or its key term — in English/Hinglish spelling and in Devanagari.
+  Example for places Harappa, Lothal: [["harappa", "हड़प्पा", "ravi"], ["lothal", "लोथल", "dockyard"]]
 - "triggers": 4-8 words or short phrases the teacher would SAY while on this beat and not on the others.
   Use names, places, years and terms specific to this beat. Give each important term in English/Hinglish
   spelling AND in Devanagari (for example "harappa" and "हड़प्पा"), because the speech-to-text may write either.
@@ -230,7 +259,7 @@ Rules:
 - Facts must be accurate and standard for this exam. If unsure of a fact, date or coordinate, leave it out.
 - Text on the board is simple English. Keep every line short enough to read from the back of a classroom.
 
-Return ONLY JSON of the form {{"beats": [{{"type": "...", "title": "...", "caption": "...", "triggers": [...], "data": {{...}}}}]}}"""
+Return ONLY JSON of the form {{"beats": [{{"type": "...", "title": "...", "caption": "...", "triggers": [...], "parts": [[...]], "data": {{...}}}}]}}"""
 
 
 def _parse_json(raw: str) -> dict:

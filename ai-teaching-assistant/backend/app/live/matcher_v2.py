@@ -127,6 +127,8 @@ class ChapterState:
     content:         dict[str, dict]              = field(default_factory=dict)
     beat_index:      dict[str, list[BeatTrigger]] = field(default_factory=dict)
     current_beat_id: Optional[str]                = None
+    # Which elements of each beat have been revealed: {(topic_id, beat_id): {index, ...}}
+    revealed:        dict[tuple[str, str], set[int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -159,6 +161,15 @@ def keyword_match(text: str, state: 'ChapterState') -> Optional[str]:
       "let's talk about Major sites"    → Major sites
       "aaj ka topic hai Neolithic age"  → Neolithi
     """
+    found = find_topic_announcement(text, state)
+    return found[0] if found else None
+
+
+def find_topic_announcement(text: str, state: 'ChapterState') -> Optional[tuple[str, int]]:
+    """
+    Like keyword_match, but also says where the announcement ends:
+    (topic_id, end offset in the normalised text), or None.
+    """
     # NFC: the same Hindi letter can arrive as one code point or two (e.g. ढ़)
     text_lower = unicodedata.normalize("NFC", text).lower().strip()
     if not text_lower:
@@ -171,7 +182,7 @@ def keyword_match(text: str, state: 'ChapterState') -> Optional[str]:
         m = pattern.search(text_lower)
         if m:
             print(f"[keyword] TRIGGER '{m.group(0)}' → topic {topic_id}")
-            return topic_id
+            return topic_id, m.end()
 
     return None
 
@@ -310,19 +321,23 @@ def switch_topic_by_keyword(state: ChapterState, text: str) -> Optional[MatchRes
     If `text` announces a topic ("ab hum X padhenge"), switch to it at once
     (no debounce) and return the "show" result; otherwise return None.
     """
-    kw_topic_id = keyword_match(text, state)
-    topic = next((m for m in state.metadata if m["topic_id"] == kw_topic_id), None)
+    return set_topic(state, keyword_match(text, state), "keyword_trigger")
+
+
+def set_topic(state: ChapterState, topic_id: Optional[str], reason: str) -> Optional[MatchResult]:
+    """Put a topic on the board, at its first beat. Returns the "show" result, or None if unknown."""
+    topic = next((m for m in state.metadata if m["topic_id"] == topic_id), None)
     if not topic:
         return None
 
-    state.current_topic_id = kw_topic_id
-    state.current_beat_id  = first_beat_id(state, kw_topic_id)
+    state.current_topic_id = topic_id
+    state.current_beat_id  = first_beat_id(state, topic_id)
     state.current_score    = 1.0
     state.pending_topic_id = None
     state.pending_count    = 0
     # Clear the window so old words don't carry over
     state.transcript_chunks = []
-    return MatchResult("show", kw_topic_id, topic["topic_text"], 1.0, "keyword_trigger")
+    return MatchResult("show", topic_id, topic["topic_text"], 1.0, reason)
 
 
 def match_window(state: ChapterState, window_text: str) -> MatchResult:
@@ -446,6 +461,7 @@ def reset_state(state: ChapterState) -> None:
     """Reset matching state for a new lecture session (same chapter)."""
     state.current_topic_id  = None
     state.current_beat_id   = None
+    state.revealed          = {}
     state.current_score     = 0.0
     state.pending_topic_id  = None
     state.pending_count     = 0

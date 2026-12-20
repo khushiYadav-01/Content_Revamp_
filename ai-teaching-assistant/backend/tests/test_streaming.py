@@ -10,7 +10,7 @@ import app.main as main
 from app.live.asr_streaming import MAX_AUDIO_BYTES, Transcript, collect_hints, read_response, split_audio
 from app.live.beats import build_beat_index
 from app.live.matcher_v2 import ChapterState, _TRIGGER_PATTERNS, build_topic_patterns, keyword_match
-from app.live.stream_session import Utterance, on_transcript
+from app.live.follow import Follower
 
 T1, T2 = "topic-meso", "topic-sites"
 
@@ -37,17 +37,18 @@ def make_state() -> ChapterState:
 
 # ── matching on partial transcripts ──────────────────────────────────────────
 
-def feed(state, utt, *steps):
-    """Feed (text, final) steps; return the flat list of (kind, topic_or_beat)."""
+def feed(state, follower, *steps):
+    """Feed (text, final) steps; return the flat list of (kind, topic_or_beat) — reveals left out."""
     seen = []
     for text, final in steps:
-        for e in on_transcript(state, utt, text, final):
-            seen.append((e.kind, e.result.topic_id if e.kind == "show" else e.beat_id))
+        for e in follower.on_transcript(text, final, 0.0):
+            if e.kind != "reveal":
+                seen.append((e.kind, e.result.topic_id if e.kind == "show" else e.beat_id))
     return seen
 
 
 def test_topic_fires_mid_sentence_and_only_once():
-    state, utt = make_state(), Utterance()
+    state = make_state(); utt = Follower(state)
     seen = feed(state, utt,
                 ("ab", False),
                 ("ab hum", False),
@@ -59,7 +60,7 @@ def test_topic_fires_mid_sentence_and_only_once():
 
 
 def test_beat_follows_within_the_same_and_later_sentences():
-    state, utt = make_state(), Utterance()
+    state = make_state(); utt = Follower(state)
     seen = feed(state, utt,
                 ("ab hum mesolithic padhenge", False),
                 ("ab hum mesolithic padhenge rajasthan ke bagor mein", False),   # same sentence
@@ -70,7 +71,7 @@ def test_beat_follows_within_the_same_and_later_sentences():
 
 
 def test_renaming_the_topic_on_screen_does_not_reset_the_board():
-    state, utt = make_state(), Utterance()
+    state = make_state(); utt = Follower(state)
     feed(state, utt, ("ab hum mesolithic padhenge", True), ("yahan बागोर है", True))
     assert state.current_beat_id == "b2"
     assert feed(state, utt, ("to mesolithic ke baare mein aur dekhte hain", True)) == []
@@ -78,7 +79,7 @@ def test_renaming_the_topic_on_screen_does_not_reset_the_board():
 
 
 def test_devanagari_alias_and_switch_to_topic_without_storyboard():
-    state, utt = make_state(), Utterance()
+    state = make_state(); utt = Follower(state)
     assert feed(state, utt, ("अब हम मध्य पाषाण काल पढ़ेंगे", True)) == [("show", T1)]   # "ab hum {kw}"
     assert feed(state, utt, ("our next topic is major sites", True)) == [("show", T2)]
     assert state.current_beat_id is None
