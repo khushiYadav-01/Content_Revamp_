@@ -75,8 +75,8 @@ How well it follows, measured on two 60-sentence lectures written independently 
 
 | Lecture | Right topic on screen (Roman) | (Devanagari) |
 |---|---|---|
-| First (used to find and fix problems) | 55/60 | 55/60 |
-| Second (never used for tuning; different order and style) | 50/60 | 52/60 |
+| First (used to find and fix problems) | 56/60 | 56/60 |
+| Second (never used for tuning; different order and style) | 50/60 | 54/60 |
 
 The board usually arrives one sentence after the teacher moves to a new topic. Most remaining
 misses are connective talk with no facts, and the teacher briefly recalling an earlier topic.
@@ -97,7 +97,7 @@ npx eslint src
 npx vite build
 ```
 
-Last run: 37 tests passed, lint clean, build succeeded (only the usual chunk-size warning).
+Last run: 55 tests passed, lint clean, build succeeded (only the usual chunk-size warning).
 
 ## How the live side works
 

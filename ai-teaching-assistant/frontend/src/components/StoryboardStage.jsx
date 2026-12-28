@@ -64,7 +64,7 @@ const LATEST = "ring-2 ring-white/70";
 function KeyFacts({ data, theme, shown, latest }) {
   const part = usePart(shown, latest);
   return (
-    <ol className="h-full flex flex-col justify-center gap-[2.4vh] list-none m-0 p-0">
+    <ol className="min-h-full flex flex-col justify-center gap-[2.4vh] list-none m-0 p-0">
       {data.points.map((point, i) => (
         <motion.li key={i} {...part(i)}
                    className={`flex items-center gap-5 rounded-2xl border ${theme.border} ${theme.soft} px-6 py-[1.6vh]
@@ -83,7 +83,7 @@ function KeyFacts({ data, theme, shown, latest }) {
 function TimelineBeat({ data, theme, shown, latest }) {
   const part = usePart(shown, latest);
   return (
-    <div className="h-full flex flex-col justify-center">
+    <div className="min-h-full flex flex-col justify-center">
       <ol className="relative grid gap-4 list-none m-0 p-0"
           style={{ gridTemplateColumns: `repeat(${data.events.length}, minmax(0, 1fr))` }}>
         {/* axis, drawn through the middle of the year pills */}
@@ -93,16 +93,17 @@ function TimelineBeat({ data, theme, shown, latest }) {
           const visible = isShown(shown, i);
           return (
             <motion.li key={i} {...part(i)} className="relative flex flex-col items-center text-center">
-              <span className={`relative z-10 px-4 py-1 rounded-full font-extrabold whitespace-nowrap
-                                text-[clamp(15px,1.5vw,28px)]
+              <span className={`relative z-10 px-[0.7em] py-1 rounded-full font-extrabold whitespace-nowrap
+                                text-[clamp(11px,1.3vw,28px)]
                                 ${visible ? `text-slate-900 ${theme.solid}` : "text-transparent bg-slate-600"}`}>
                 {event.label}
               </span>
               <span className="w-[3px] h-6 bg-white/15" aria-hidden="true" />
-              <div className={`w-full rounded-2xl border ${theme.border} ${theme.soft} px-3 py-4
+              <div className={`w-full rounded-2xl border ${theme.border} ${theme.soft} px-2 py-4
                                ${latest === i ? LATEST : ""}`}>
                 <div style={hideUnless(visible)}>
-                  <p className="font-bold text-white leading-snug text-[clamp(16px,1.7vw,34px)]">{event.title}</p>
+                  <p className="font-bold text-white leading-snug [overflow-wrap:break-word]
+                                text-[clamp(13px,1.35vw,34px)]">{event.title}</p>
                   {event.detail && (
                     <p className="mt-1 text-slate-300 leading-snug text-[clamp(12px,1.15vw,22px)]">{event.detail}</p>
                   )}
@@ -118,7 +119,7 @@ function TimelineBeat({ data, theme, shown, latest }) {
 
 function Compare({ data, theme, shown, latest }) {
   return (
-    <div className="h-full flex items-center">
+    <div className="min-h-full flex items-center">
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
                   className="w-full rounded-2xl overflow-hidden border border-white/10">
         <table className="w-full border-collapse text-[clamp(15px,1.6vw,32px)]">
@@ -164,7 +165,7 @@ function Compare({ data, theme, shown, latest }) {
 function Flow({ data, theme, shown, latest }) {
   const part = usePart(shown, latest);
   return (
-    <ol className="h-full flex items-center justify-center gap-3 list-none m-0 p-0">
+    <ol className="min-h-full flex items-center justify-center gap-3 list-none m-0 p-0">
       {data.steps.map((step, i) => (
         <motion.li key={i} {...part(i)} className="flex items-center gap-3 flex-1 min-w-0">
           <div className={`flex-1 min-w-0 rounded-2xl border ${theme.border} ${theme.soft} px-4 py-6 text-center
@@ -223,7 +224,7 @@ function BeatBody({ beat, theme, topicText, shown, latest }) {
 
 /* ── Stage ──────────────────────────────────────────────────────────────────── */
 
-export default function StoryboardStage({ topicText, storyboard, beatId, onSelectBeat, revealed, latestPart }) {
+export default function StoryboardStage({ topicId, topicText, storyboard, beatId, onSelectBeat, revealed, latestPart }) {
   const beats = storyboard.beats;
   const index = Math.max(0, beats.findIndex((b) => b.id === beatId));
   const beat  = beats[index];
@@ -233,11 +234,25 @@ export default function StoryboardStage({ topicText, storyboard, beatId, onSelec
   const visible = revealed?.[beat.id];
   const shown   = useMemo(() => (visible ? new Set(visible) : null), [visible]);
   const latest  = latestPart?.[beat.id] ?? null;
+  // Beat ids repeat across topics (every topic has a "b1"): the visual must change with the topic too.
+  const stageKey = `${topicId ?? topicText}:${beat.id}`;
+
+  // With many beats the strip scrolls; keep the active chip in view.
+  const stripRef = useRef(null);
+  useEffect(() => {
+    // Scroll the strip itself: scrollIntoView would also shift the stage behind it.
+    const strip = stripRef.current;
+    const chip  = strip?.querySelector('[aria-current="step"]');
+    if (!chip) return;
+    const left = chip.offsetLeft - strip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
+    strip.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+  }, [stageKey]);
 
   // ← / → and presenter clickers (PageUp / PageDown)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest?.("input, select, textarea")) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;     // Alt+← is the browser's Back
+      if (e.target.closest?.("input, select, textarea, [contenteditable]")) return;
       const step = ["ArrowRight", "PageDown"].includes(e.key) ? 1
                  : ["ArrowLeft", "PageUp"].includes(e.key)    ? -1 : 0;
       const next = beats[index + step];
@@ -277,7 +292,7 @@ export default function StoryboardStage({ topicText, storyboard, beatId, onSelec
           <span className={theme.text}>{theme.label}</span>
         </p>
         <AnimatePresence mode="wait">
-          <motion.h2 key={beat.id}
+          <motion.h2 key={stageKey}
                      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                      exit={{ opacity: 0, transition: { duration: 0.1 } }}
                      className="mt-1 font-extrabold tracking-tight text-white leading-tight
@@ -290,7 +305,7 @@ export default function StoryboardStage({ topicText, storyboard, beatId, onSelec
       {/* the visual */}
       <div className="flex-1 min-h-0 px-8 py-4">
         <AnimatePresence mode="wait">
-          <motion.div key={beat.id} className="h-full"
+          <motion.div key={stageKey} className="h-full overflow-y-auto overflow-x-hidden"
                       initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                       exit={{ opacity: 0, transition: { duration: 0.12 } }}>
             <BeatBody beat={beat} theme={theme} topicText={topicText} shown={shown} latest={latest} />
@@ -307,7 +322,7 @@ export default function StoryboardStage({ topicText, storyboard, beatId, onSelec
       )}
 
       {/* beat strip */}
-      <nav aria-label="Storyboard beats"
+      <nav aria-label="Storyboard beats" ref={stripRef}
            className="px-5 py-3 border-t border-white/10 bg-black/25 flex items-center gap-2 overflow-x-auto">
         {beats.map((b, i) => {
           const active = i === index;

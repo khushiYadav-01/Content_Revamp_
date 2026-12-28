@@ -617,15 +617,20 @@ async def live_classroom(
             # ── JSON control messages ─────────────────────────────────────────
             try:
                 msg = json.loads(raw)
+                if not isinstance(msg, dict):          # "1857" is valid JSON, and a spoken year
+                    raise ValueError("not a control message")
                 action = msg.get("action", "")
 
                 if action == "audio_start":
                     await stop_streaming_asr()
+                    follower.end_utterance()
                     if transcriber:
+                        try:
+                            sample_rate = int(msg.get("sample_rate") or 16000)
+                        except (TypeError, ValueError):
+                            sample_rate = 16000
                         audio_queue = asyncio.Queue()
-                        asr_task = asyncio.create_task(
-                            run_streaming_asr(int(msg.get("sample_rate", 16000)), audio_queue)
-                        )
+                        asr_task = asyncio.create_task(run_streaming_asr(sample_rate, audio_queue))
                     else:
                         await websocket.send_json({
                             "action": "asr_fallback", "message": "streaming ASR is not configured",
@@ -634,6 +639,7 @@ async def live_classroom(
 
                 if action == "audio_stop":
                     await stop_streaming_asr()
+                    follower.end_utterance()
                     continue
 
                 if action == "reset":
@@ -664,16 +670,19 @@ async def live_classroom(
 
                 if action == "speech":
                     # Recognised in the browser; interim results included, like streaming ASR
-                    text = str(msg.get("text", "")).strip()
+                    text = str(msg.get("text") or "").strip()
                     if text:
                         await send_events(
                             follower.on_transcript(text, bool(msg.get("final")), time.monotonic())
                         )
+                    elif msg.get("final"):
+                        follower.end_utterance()       # the sentence ended with nothing more heard
                     continue
 
                 if action == "force_beat":
                     beat_id = str(msg.get("beat_id", ""))
                     force_beat(chapter_state, beat_id)
+                    follower.hold()                    # what was just said must not move the board back
                     shown = reveal_all(chapter_state, beat_id)   # picked by hand → show all of it
                     if shown:
                         await send_events([shown])

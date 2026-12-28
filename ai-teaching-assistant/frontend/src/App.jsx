@@ -4,7 +4,7 @@
  * one beat at a time; topics without one fall back to the summary card + images.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLiveClassSocket } from "./hooks/useWebSocket.js";
 import { useAudioRecorder } from "./hooks/useAudioRecorder.js";
@@ -62,7 +62,7 @@ export default function App() {
 
   const {
     currentTopic, currentBeatId, revealed, latestPart, selectBeat, topicList, isConnected, isReady,
-    connectionError, sendTranscript, resetSession,
+    connectionError, isReconnecting, sendTranscript, resetSession,
     forceTopicById, endSession,
     asrMode, liveCaption, sendAudio, sendControl,
   } = useLiveClassSocket(
@@ -95,8 +95,24 @@ export default function App() {
     setActiveSession({ subject: selSubject, name: selChapter, ...ch });
   };
 
+  // The connection dropped: stop listening (nothing would reach the board), and
+  // pick the mic up again by ourselves once the class is back.
+  const resumeMic = useRef(false);
+  useEffect(() => {
+    if (!activeSession) { resumeMic.current = false; return; }
+    if (!isReady && isRecording) {
+      resumeMic.current = true;
+      stopRecording();
+    } else if (isReady && resumeMic.current && !isRecording) {
+      resumeMic.current = false;
+      startRecording();
+    }
+  }, [activeSession, isReady, isRecording, startRecording, stopRecording]);
+
   const handleEnd = () => {
-    if (isRecording) stopRecording();
+    // All three, whatever the button shows: one may still be starting (permission prompt open).
+    resumeMic.current = false;
+    chunkMic.stopRecording(); streamMic.stopRecording(); speechMic.stopRecording();
     endSession();
     setActiveSession(null);
   };
@@ -162,7 +178,8 @@ export default function App() {
             ) : (
               <>
                 {DEBUG && <TypeTranscript onSend={sendTranscript} disabled={!isReady} />}
-                <StatusPill isConnected={isConnected} isReady={isReady} error={connectionError} />
+                <StatusPill isConnected={isConnected} isReady={isReady} error={connectionError}
+                            reconnecting={isReconnecting} />
                 <MicBtn isRecording={isRecording} isReady={isReady}
                         onStart={startRecording} onStop={stopRecording} error={micError} />
                 <button onClick={resetSession} title="Clear the board"
@@ -185,7 +202,8 @@ export default function App() {
         ) : currentTopic?.storyboard?.beats?.length ? (
           /* Topic has a storyboard — full-width stage, one beat at a time */
           <div className="space-y-3">
-            <StoryboardStage topicText={currentTopic.topic_text}
+            <StoryboardStage topicId={currentTopic.topic_id}
+                             topicText={currentTopic.topic_text}
                              storyboard={currentTopic.storyboard}
                              beatId={currentBeatId}
                              revealed={revealed}
@@ -271,6 +289,15 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* ── MIC PROBLEM — said out loud, not hidden in a tooltip ───────────────── */}
+      {activeSession && micError && !isRecording && (
+        <div role="alert"
+             className="fixed top-16 left-1/2 -translate-x-1/2 z-40 max-w-[80vw] px-4 py-2 rounded-lg
+                        bg-red-950/90 border border-red-400/40 text-red-100 text-sm shadow-lg">
+          Mic is not working: {micError}
+        </div>
+      )}
 
       {/* ── LIVE CAPTION — what the streaming ASR is hearing ──────────────────── */}
       {activeSession && isRecording && caption?.text && (
@@ -690,8 +717,9 @@ function TypeTranscript({ onSend, disabled }) {
   );
 }
 
-function StatusPill({ isConnected, isReady, error }) {
-  const label = error ? "Error" : isReady ? "Ready" : isConnected ? "Loading…" : "Connecting…";
+function StatusPill({ isConnected, isReady, error, reconnecting }) {
+  const label = error ? "Error" : isReady ? "Ready" : reconnecting ? "Reconnecting…"
+              : isConnected ? "Loading…" : "Connecting…";
   const cls   = error   ? "bg-red-500/10 text-red-300 border-red-400/30"
               : isReady ? "bg-emerald-500/10 text-emerald-300 border-emerald-400/30"
               :           "bg-amber-500/10 text-amber-300 border-amber-400/30";
@@ -711,8 +739,8 @@ function MicBtn({ isRecording, isReady, onStart, onStop, error }) {
   return (
     <motion.button whileTap={{ scale:.95 }}
       onClick={isRecording ? onStop : onStart}
-      disabled={!isReady}
-      title={error || (isRecording ? "Stop the mic" : "Start the mic")}
+      disabled={!isReady && !isRecording}
+      title={error || undefined}
       className={`flex items-center gap-2 h-9 text-sm px-4 rounded-lg font-bold transition-all border
         ${isRecording
           ? "bg-red-500 text-white border-red-400"

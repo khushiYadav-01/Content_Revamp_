@@ -20,6 +20,12 @@ const Recognition = typeof window !== "undefined"
   ? window.SpeechRecognition || window.webkitSpeechRecognition
   : null;
 
+const MESSAGES = {
+  "network":                "Speech recognition needs the internet, and it is not reachable.",
+  "audio-capture":          "No microphone was found.",
+  "language-not-supported": "This browser cannot recognise Hindi speech.",
+};
+
 export function useBrowserSpeech({ sendControl, language = "hi-IN" } = {}) {
   const [isRecording, setIsRecording] = useState(false);
   const [error,       setError]       = useState(null);
@@ -29,6 +35,7 @@ export function useBrowserSpeech({ sendControl, language = "hi-IN" } = {}) {
   const wantedRef  = useRef(false);     // the teacher has the mic on (the browser may stop by itself)
 
   const startRecording = useCallback(() => {
+    if (wantedRef.current) return;          // already on
     setError(null);
     if (!Recognition) {
       setError("This browser has no speech recognition. Open the board in Chrome or Edge.");
@@ -55,14 +62,32 @@ export function useBrowserSpeech({ sendControl, language = "hi-IN" } = {}) {
         wantedRef.current = false;
         setError("Microphone permission was denied.");
       } else {
-        setError(`Speech recognition: ${event.error}`);
+        // network, audio-capture, language-not-supported…: restarting would only fail again
+        wantedRef.current = false;
+        setError(MESSAGES[event.error] || `Speech recognition stopped (${event.error}).`);
       }
     };
     // The browser ends recognition after a pause or about a minute; carry on while the mic is on.
     rec.onend = () => {
-      if (!wantedRef.current) { setIsRecording(false); return; }
-      try { rec.start(); } catch { setIsRecording(false); }
+      if (!wantedRef.current || recRef.current !== rec) {
+        if (recRef.current === rec) { recRef.current = null; setIsRecording(false); setCaption(null); }
+        return;
+      }
+      // A recognizer that keeps ending at once is broken, not pausing: do not spin.
+      const now = Date.now();
+      quickEnds = now - startedAt < 1000 ? quickEnds + 1 : 0;
+      if (quickEnds >= 3) {
+        wantedRef.current = false; recRef.current = null;
+        setIsRecording(false); setCaption(null);
+        setError("Speech recognition keeps stopping. Check the mic and the internet connection.");
+        return;
+      }
+      startedAt = now;
+      try { rec.start(); } catch { wantedRef.current = false; recRef.current = null; setIsRecording(false); }
     };
+
+    let startedAt = Date.now();
+    let quickEnds = 0;
 
     recRef.current = rec;
     wantedRef.current = true;
@@ -71,14 +96,16 @@ export function useBrowserSpeech({ sendControl, language = "hi-IN" } = {}) {
       setIsRecording(true);
     } catch (err) {
       wantedRef.current = false;
+      recRef.current = null;
       setError(err.message || "Could not start speech recognition");
     }
   }, [language, sendControl]);
 
   const stopRecording = useCallback(() => {
     wantedRef.current = false;
-    recRef.current?.stop();
+    const rec = recRef.current;
     recRef.current = null;
+    try { rec?.stop(); } catch { /* already stopped */ }
     setIsRecording(false);
     setCaption(null);
   }, []);

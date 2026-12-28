@@ -52,6 +52,11 @@ MAX_TRIGGERS = 8
 
 # ── Normalisation (pure — Gemini output is never trusted as-is) ───────────────
 
+def _list(value) -> list:
+    """Model output is untrusted: a field that should be a list may be null, a number or a string."""
+    return value if isinstance(value, list) else []
+
+
 def _text(value, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
@@ -61,7 +66,7 @@ def _text(value, limit: int) -> str:
 # model wrote ("parts") stay lined up after bad elements are dropped.
 
 def _clean_key_facts(data: dict):
-    kept = [(i, _text(p, 180)) for i, p in enumerate(data.get("points", [])) if _text(p, 180)][:5]
+    kept = [(i, _text(p, 180)) for i, p in enumerate(_list(data.get("points"))) if _text(p, 180)][:5]
     if len(kept) < 2:
         return None
     return {"points": [p for _, p in kept]}, [i for i, _ in kept]
@@ -69,7 +74,7 @@ def _clean_key_facts(data: dict):
 
 def _clean_timeline(data: dict):
     kept = []
-    for i, e in enumerate(data.get("events", [])):
+    for i, e in enumerate(_list(data.get("events"))):
         if not isinstance(e, dict):
             continue
         label, title = _text(e.get("label"), 30), _text(e.get("title"), 80)
@@ -83,7 +88,7 @@ def _clean_timeline(data: dict):
 
 def _clean_map(data: dict):
     kept = []
-    for i, p in enumerate(data.get("places", [])):
+    for i, p in enumerate(_list(data.get("places"))):
         if not isinstance(p, dict):
             continue
         try:
@@ -101,12 +106,12 @@ def _clean_map(data: dict):
 
 
 def _clean_compare(data: dict):
-    columns = [_text(c, 40) for c in data.get("columns", []) if _text(c, 40)]
+    columns = [_text(c, 40) for c in _list(data.get("columns")) if _text(c, 40)]
     if not 2 <= len(columns) <= 4:
         return None
     kept = [
         (i, [_text(cell, 120) for cell in row])
-        for i, row in enumerate(data.get("rows", []))
+        for i, row in enumerate(_list(data.get("rows")))
         if isinstance(row, list) and len(row) == len(columns)
     ][:6]
     if len(kept) < 2:

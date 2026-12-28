@@ -67,37 +67,76 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
   const [connectionError, setConnectionError] = useState(null);
   const [asrMode,         setAsrMode]         = useState("chunk"); // "stream" | "browser" | "chunk"
   const [liveCaption,     setLiveCaption]     = useState(null);    // {text, final}
+  const [isReconnecting,  setIsReconnecting]  = useState(false);   // the connection dropped; retrying
   const wsRef        = useRef(null);
-  const heartbeatRef = useRef(null);
+  const mutedRef     = useRef(null);  // "reset" | "ended": ignore board messages still in flight
   const topicListRef = useRef([]);  // mirror of topicList accessible in callbacks
   const topicIdRef   = useRef(null); // topic on screen, for callbacks
 
+  /** Empty the board (not the topic list). */
+  const clearBoard = useCallback(() => {
+    setCurrentTopic(null);
+    setCurrentBeatId(null);
+    setRevealed({});
+    setLatestPart({});
+    topicIdRef.current = null;
+  }, []);
+
   useEffect(() => {
     if (!sessionId || !subject || !chapterName) return;
+
+    // A new class starts clean: nothing of the previous chapter stays on screen.
+    clearBoard();
+    setTopicList([]);
+    topicListRef.current = [];
+    setLiveCaption(null);
+    setConnectionError(null);
+    setIsReconnecting(false);
+    mutedRef.current = null;
 
     const params = new URLSearchParams({
       subject,
       chapter_name: chapterName,
     });
     const wsUrl = `${WS_BASE}/ws/live/${encodeURIComponent(sessionId)}?${params}`;
-    const ws    = new WebSocket(wsUrl);
+
+    let disposed  = false;     // this class is over (effect cleaned up)
+    let retry     = null;
+    let attempts  = 0;         // failed connections in a row
+    let everReady = false;
+    let fatal     = false;     // the server refused the class (e.g. chapter not found)
+
+    const connect = () => {
+    const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
+    let heartbeat = null;
+    // A socket that is closing must not touch the class that replaced it.
+    const mine = () => !disposed && wsRef.current === ws;
 
     ws.onopen = () => {
+      if (!mine()) return;
       setIsConnected(true);
       setConnectionError(null);
       // Heartbeat every 20s
-      heartbeatRef.current = setInterval(() => {
+      heartbeat = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.send("ping");
       }, 20_000);
     };
 
     ws.onmessage = (event) => {
+      if (!mine()) return;
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
 
+      // After Reset or End class, board messages still on their way are stale.
+      if (mutedRef.current && ["show", "beat", "reveal", "transcript"].includes(msg.action)) return;
+
       switch (msg.action) {
         case "ready":
+          everReady = true;
+          attempts = 0;
+          setIsReconnecting(false);
+          setConnectionError(null);
           setIsReady(true);
           setAsrMode(["stream", "browser"].includes(msg.asr) ? msg.asr : "chunk");
           setTopicList(msg.topics || []);
@@ -148,13 +187,17 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
           // until teacher announces the next one.
           break;
 
+        case "state_reset":
+          if (mutedRef.current === "reset") mutedRef.current = null;
+          break;
+
         case "keep":
         case "pong":
-        case "state_reset":
         case "session_ended":
           break;
 
         case "error":
+          if (!everReady) fatal = true;      // the class could not be opened: retrying will not help
           setConnectionError(msg.message || "Server error");
           break;
 
@@ -164,21 +207,38 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
     };
 
     ws.onerror = () => {
-      setConnectionError("WebSocket error — check if backend is running");
+      if (!mine()) return;
       setIsConnected(false);
     };
 
     ws.onclose = () => {
+      clearInterval(heartbeat);
+      if (!mine()) return;
       setIsConnected(false);
       setIsReady(false);
-      clearInterval(heartbeatRef.current);
+      if (mutedRef.current === "ended" || fatal) return;
+      // The connection dropped mid-class: come back by ourselves.
+      attempts += 1;
+      if (!everReady && attempts >= 3) {
+        setIsReconnecting(false);
+        setConnectionError("Cannot reach the server — check that the backend is running");
+        return;
+      }
+      setIsReconnecting(true);
+      retry = setTimeout(connect, Math.min(1000 * attempts, 5000));
+    };
     };
 
+    connect();
+
     return () => {
-      clearInterval(heartbeatRef.current);
-      ws.close();
+      disposed = true;
+      clearTimeout(retry);
+      const ws = wsRef.current;
+      wsRef.current = null;
+      ws?.close();
     };
-  }, [sessionId, subject, chapterName]);
+  }, [sessionId, subject, chapterName, clearBoard]);
 
   const sendTranscript = useCallback((text) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -202,16 +262,15 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
   const resetSession = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "reset" }));
+      mutedRef.current = "reset";      // until the server confirms with "state_reset"
     }
-    setCurrentTopic(null);   // clear display immediately
-    setCurrentBeatId(null);
-    setRevealed({});
-    setLatestPart({});
-    topicIdRef.current = null;
-  }, []);
+    clearBoard();            // clear display immediately
+    setLiveCaption(null);
+  }, [clearBoard]);
 
   const forceTopicById = useCallback((topicId) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
+      if (mutedRef.current === "reset") mutedRef.current = null;   // the teacher has moved on from the reset
       // Everything for the topic is already here (sent with "ready"), so the
       // board switches at once; the server is told so its state stays in step.
       const topicMeta = topicListRef.current.find(t => t.topic_id === topicId);
@@ -250,10 +309,15 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "end_session" }));
     }
-    setCurrentTopic(null);
-    setCurrentBeatId(null);
+    mutedRef.current = "ended";
+    clearBoard();
+    setTopicList([]);
+    topicListRef.current = [];
+    setLiveCaption(null);
+    setConnectionError(null);
+    setIsReconnecting(false);
     setIsReady(false);
-  }, []);
+  }, [clearBoard]);
 
   return {
     currentTopic,
@@ -265,6 +329,7 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
     isConnected,
     isReady,
     connectionError,
+    isReconnecting,
     asrMode,
     liveCaption,
     sendAudio,

@@ -108,10 +108,15 @@ def sound(word: str) -> Sound:
     )
 
 
-def same_word(a: Sound, b: Sound) -> bool:
-    """Do two sound keys name the same word? Short words must agree more closely than long ones."""
+def same_word(a: Sound, b: Sound, short_ok: bool = False) -> bool:
+    """
+    Do two sound keys name the same word? Short words must agree more closely
+    than long ones. `short_ok`: the word is part of a longer name, so an exact
+    short match ("shah") can be trusted.
+    """
     if a.plain == b.plain:
-        return len(a.plain) >= 4          # "तीन" (three) is not "tin"; too short to trust
+        # "तीन" (three) is not "tin"; too short to trust by itself
+        return len(a.plain) >= 4 or (short_ok and len(a.plain) >= 2)
     if a.bones != b.bones or any(ch.isdigit() for ch in a.bones):
         return False
     if len(a.bones) >= 4:

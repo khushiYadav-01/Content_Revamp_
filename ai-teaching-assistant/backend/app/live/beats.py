@@ -38,25 +38,29 @@ def beat_elements(beat: dict) -> list:
     return data.get(field) or [] if field else []
 
 
-def clean_keys(keys) -> list[str]:
+def clean_keys(keys, limit: Optional[int] = MAX_PART_KEYS, whole: bool = False) -> list[str]:
     """Lower-case, de-duplicate, drop very short words; add the unhyphenated spelling of a name."""
     out: list[str] = []
-    for key in keys or []:
+    for key in keys if isinstance(keys, (list, tuple)) else []:
+        if key is None or isinstance(key, (dict, list)):
+            continue
         key = " ".join(unicodedata.normalize("NFC", str(key)).lower().split())
         # "Ur (Mesopotamia)" → "ur", "mesopotamia"
         variants = [v.strip() for v in re.split(r"[()]", key)] if "(" in key else [key]
+        if whole and "(" in key:
+            variants.insert(0, " ".join(re.sub(r"[()]", " ", key).split()))
         variants += [f(v) for v in list(variants) if "-" in v
                      for f in (lambda x: x.replace("-", ""), lambda x: x.replace("-", " "))]
         for v in variants:
             if len(v) >= 3 and v not in out:
                 out.append(v)
-    return out[:MAX_PART_KEYS]
+    return out if limit is None else out[:limit]
 
 
 def auto_keys(beat_type: str, element) -> list[str]:
     """Words that obviously name an element: a place's name, an event's year and title, a row's first cell."""
     if beat_type == "map":
-        return [element.get("name", "")]
+        return [element.get("name") or ""]
     if beat_type == "timeline":
         label = str(element.get("label", ""))
         year  = re.match(r"\d{3,4}", label)

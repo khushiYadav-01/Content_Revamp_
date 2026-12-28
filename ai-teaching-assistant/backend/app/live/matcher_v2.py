@@ -178,13 +178,24 @@ def find_topic_announcement(text: str, state: 'ChapterState') -> Optional[tuple[
     if not state.topic_patterns:
         state.topic_patterns = build_topic_patterns(state.metadata, state.aliases)
 
+    # The announcement spoken first wins (not the topic that comes first in the chapter).
+    best = None
     for topic_id, pattern in state.topic_patterns:
+        # The big pattern is slow; it cannot match unless one of the topic's names is there.
+        names = _PATTERN_NAMES.get(pattern)
+        if names is not None and not any(name in text_lower for name in names):
+            continue
         m = pattern.search(text_lower)
-        if m:
-            print(f"[keyword] TRIGGER '{m.group(0)}' → topic {topic_id}")
-            return topic_id, m.end()
+        if m and (best is None or m.start() < best[1].start()):
+            best = (topic_id, m)
+    if best:
+        print(f"[keyword] TRIGGER '{best[1].group(0)}' → topic {best[0]}")
+        return best[0], best[1].end()
 
     return None
+
+
+_PATTERN_NAMES: dict[re.Pattern, tuple[str, ...]] = {}   # announcement pattern → the names it looks for
 
 
 def build_topic_patterns(
@@ -199,6 +210,7 @@ def build_topic_patterns(
     """
     compiled: list[tuple[str, re.Pattern]] = []
     for topic in metadata:
+        names: list[str] = []
         topic_id = topic["topic_id"]
         keywords = [topic["topic_text"].lower()] + aliases.get(topic_id, [])
         parts = []
@@ -206,10 +218,12 @@ def build_topic_patterns(
             if len(kw) < 3:
                 continue
             escaped = re.escape(kw)
+            names.append(unicodedata.normalize("NFC", kw).lower())
             parts.extend(f"(?:{p.replace('{kw}', escaped)})" for p in _TRIGGER_PATTERNS)
         if parts:
             pattern = unicodedata.normalize("NFC", "|".join(parts))
             compiled.append((topic_id, re.compile(pattern, re.IGNORECASE)))
+            _PATTERN_NAMES[compiled[-1][1]] = tuple(names)
     return compiled
 
 
@@ -274,7 +288,7 @@ async def load_chapter(subject: str, chapter_name: str) -> ChapterState:
 def first_beat_id(state: ChapterState, topic_id: Optional[str]) -> Optional[str]:
     """Opening beat of a topic's storyboard, or None if it has no storyboard."""
     board = state.content.get(topic_id or "", {}).get("storyboard")
-    return board["beats"][0]["id"] if board else None
+    return board["beats"][0]["id"] if board and board.get("beats") else None
 
 
 def advance_beat(state: ChapterState, chunk: str) -> Optional[str]:

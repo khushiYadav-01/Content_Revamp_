@@ -20,6 +20,8 @@ export function useAudioStreamer({ sendAudio, sendControl } = {}) {
 
   const streamRef  = useRef(null);
   const contextRef = useRef(null);
+  const runRef     = useRef(0);      // changes on every start and stop: a slow start can tell it was cancelled
+  const busyRef    = useRef(false);  // starting or recording
 
   const teardown = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -29,11 +31,17 @@ export function useAudioStreamer({ sendAudio, sendControl } = {}) {
   }, []);
 
   const startRecording = useCallback(async () => {
+    if (busyRef.current) return;            // a second click while the first is still starting
+    busyRef.current = true;
+    const run = ++runRef.current;
+    const cancelled = () => run !== runRef.current;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      // Stopped (or the class ended) while the permission prompt was open: let the mic go.
+      if (cancelled()) { stream.getTracks().forEach((t) => t.stop()); return; }
       streamRef.current = stream;
 
       // 16 kHz is all speech recognition needs. A browser that can't resample the
@@ -47,6 +55,7 @@ export function useAudioStreamer({ sendAudio, sendControl } = {}) {
       contextRef.current = context;
 
       await context.audioWorklet.addModule("/pcm-worklet.js");
+      if (cancelled()) { context.close().catch(() => {}); return; }
       const source = context.createMediaStreamSource(stream);
       const worklet = new AudioWorkletNode(context, "pcm-processor");
       worklet.port.onmessage = (e) => sendAudio?.(e.data);
@@ -55,6 +64,8 @@ export function useAudioStreamer({ sendAudio, sendControl } = {}) {
       sendControl?.({ action: "audio_start", sample_rate: context.sampleRate });
       setIsRecording(true);
     } catch (err) {
+      if (cancelled()) return;
+      busyRef.current = false;
       teardown();
       setError(err.message || "Microphone access denied");
       console.error("[useAudioStreamer] start error:", err);
@@ -62,13 +73,15 @@ export function useAudioStreamer({ sendAudio, sendControl } = {}) {
   }, [sendAudio, sendControl, teardown]);
 
   const stopRecording = useCallback(() => {
+    runRef.current += 1;
+    busyRef.current = false;
     teardown();
     sendControl?.({ action: "audio_stop" });
     setIsRecording(false);
   }, [sendControl, teardown]);
 
   // Release the mic if the page goes away mid-class.
-  useEffect(() => teardown, [teardown]);
+  useEffect(() => () => { runRef.current += 1; teardown(); }, [teardown]);
 
   return { isRecording, startRecording, stopRecording, error };
 }

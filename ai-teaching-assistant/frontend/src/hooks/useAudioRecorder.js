@@ -12,7 +12,7 @@
  *     useAudioRecorder({ sendTranscript, language: "hi" });
  */
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 
 const API_BASE      = import.meta.env.VITE_API_BASE_URL || "";
 const CHUNK_MS      = 7000;   // send an audio chunk every 7 seconds
@@ -34,6 +34,8 @@ export function useAudioRecorder({ sendTranscript, language = "hi" } = {}) {
   const mediaRecorderRef = useRef(null);
   const streamRef        = useRef(null);
   const intervalRef      = useRef(null);
+  const runRef           = useRef(0);      // changes on every start and stop: a slow start can tell it was cancelled
+  const busyRef          = useRef(false);  // starting or recording
 
   // ── Transcribe a blob via the backend Whisper endpoint ───────────────────
   const transcribeBlob = useCallback(async (blob) => {
@@ -60,9 +62,14 @@ export function useAudioRecorder({ sendTranscript, language = "hi" } = {}) {
 
   // ── Start recording ───────────────────────────────────────────────────────
   const startRecording = useCallback(async () => {
+    if (busyRef.current) return;            // a second click while the first is still starting
+    busyRef.current = true;
+    const run = ++runRef.current;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Stopped (or the class ended) while the permission prompt was open: let the mic go.
+      if (run !== runRef.current) { stream.getTracks().forEach((t) => t.stop()); return; }
       streamRef.current = stream;
 
       const mimeType = getSupportedMimeType();
@@ -93,6 +100,11 @@ export function useAudioRecorder({ sendTranscript, language = "hi" } = {}) {
       recorder.start();
       setIsRecording(true);
     } catch (err) {
+      if (run !== runRef.current) return;
+      busyRef.current = false;
+      clearInterval(intervalRef.current);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
       setError(err.message || "Microphone access denied");
       console.error("[useAudioRecorder] start error:", err);
     }
@@ -100,12 +112,22 @@ export function useAudioRecorder({ sendTranscript, language = "hi" } = {}) {
 
   // ── Stop recording ────────────────────────────────────────────────────────
   const stopRecording = useCallback(() => {
+    runRef.current += 1;
+    busyRef.current = false;
     clearInterval(intervalRef.current);
-    if (mediaRecorderRef.current?.state !== "inactive") {
-      mediaRecorderRef.current?.stop();
-    }
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    mediaRecorderRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
     setIsRecording(false);
+  }, []);
+
+  // Release the mic if the page goes away mid-class.
+  useEffect(() => () => {
+    runRef.current += 1;
+    clearInterval(intervalRef.current);
+    streamRef.current?.getTracks().forEach((t) => t.stop());
   }, []);
 
   return { isRecording, startRecording, stopRecording, error };
