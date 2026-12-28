@@ -406,6 +406,12 @@ def _run_in_background(coro) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
+# How the board hears the teacher when streaming ASR is not configured on the server:
+#   "chunk"   — upload 7-second recordings to /audio/transcribe (needs Gemini)
+#   "browser" — the browser's own speech recognition; transcripts arrive as "speech" messages
+FALLBACK_ASR = os.getenv("ASR_FALLBACK", "chunk")
+
+
 def _show_payload(state: ChapterState, result: MatchResult, source: str | None = None) -> dict:
     """'show' message, built from content already in memory (no DB round-trip)."""
     content = state.content.get(result.topic_id, {})
@@ -445,6 +451,8 @@ async def live_classroom(
       {"action":"audio_start","sample_rate":16000} = mic on; binary frames follow
       <binary>            = 16-bit mono PCM, ~100 ms per frame (streaming ASR)
       {"action":"audio_stop"} = mic off
+      {"action":"speech","text":"...","final":false} = transcript from the browser's own
+                            speech recognition (interim or final), when "ready" said asr = "browser"
 
     Server → Client messages (JSON):
       {"action":"ready","topics":[...]}
@@ -572,7 +580,7 @@ async def live_classroom(
     # ── Send "ready" with topic list ──────────────────────────────────────────
     await websocket.send_json({
         "action": "ready",
-        "asr":    "stream" if transcriber else "chunk",
+        "asr":    "stream" if transcriber else FALLBACK_ASR,
         "topics": [
             _safe({
                 "topic_id":   m["topic_id"],
@@ -652,6 +660,15 @@ async def live_classroom(
                                 correct_topic_id=result.topic_id,
                                 was_correct=True,
                             ))
+                    continue
+
+                if action == "speech":
+                    # Recognised in the browser; interim results included, like streaming ASR
+                    text = str(msg.get("text", "")).strip()
+                    if text:
+                        await send_events(
+                            follower.on_transcript(text, bool(msg.get("final")), time.monotonic())
+                        )
                     continue
 
                 if action == "force_beat":

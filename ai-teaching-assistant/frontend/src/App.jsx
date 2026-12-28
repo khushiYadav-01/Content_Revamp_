@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useLiveClassSocket } from "./hooks/useWebSocket.js";
 import { useAudioRecorder } from "./hooks/useAudioRecorder.js";
 import { useAudioStreamer } from "./hooks/useAudioStreamer.js";
+import { useBrowserSpeech } from "./hooks/useBrowserSpeech.js";
 import StoryboardStage from "./components/StoryboardStage.jsx";
 
 const API_BASE     = import.meta.env.VITE_API_BASE_URL || "";
@@ -70,11 +71,14 @@ export default function App() {
     activeSession?.name,
   );
 
-  // Two ways to hear the teacher: streaming (low latency) when the server offers
-  // it, otherwise 7-second chunk uploads. Both hooks exist; one is in use.
+  // Three ways to hear the teacher: streaming (low latency) when the server offers
+  // it, the browser's own speech recognition when the server says so, otherwise
+  // 7-second chunk uploads. All hooks exist; one is in use.
   const chunkMic  = useAudioRecorder({ sendTranscript, language: "hi" });
   const streamMic = useAudioStreamer({ sendAudio, sendControl });
-  const mic = asrMode === "stream" ? streamMic : chunkMic;
+  const speechMic = useBrowserSpeech({ sendControl, language: "hi-IN" });
+  const mic = asrMode === "stream" ? streamMic : asrMode === "browser" ? speechMic : chunkMic;
+  const caption = asrMode === "browser" ? speechMic.caption : liveCaption;
   const { isRecording, startRecording, stopRecording, error: micError } = mic;
 
   // Streaming failed mid-class → carry on with chunk uploads without the teacher doing anything.
@@ -269,15 +273,15 @@ export default function App() {
       </main>
 
       {/* ── LIVE CAPTION — what the streaming ASR is hearing ──────────────────── */}
-      {activeSession && isRecording && liveCaption?.text && (
+      {activeSession && isRecording && caption?.text && (
         <div aria-live="off"
              className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-40 max-w-[70vw]
                         flex items-center gap-2.5 px-4 py-2 rounded-full bg-black/70 border border-white/10
                         backdrop-blur text-sm">
           <span className="w-2 h-2 flex-shrink-0 rounded-full bg-red-400 animate-pulse" />
           {/* a long sentence shows its latest words */}
-          <span className={`truncate ${liveCaption.final ? "text-slate-200" : "text-slate-400"}`}>
-            {liveCaption.text.length > 90 ? "…" + liveCaption.text.slice(-90) : liveCaption.text}
+          <span className={`truncate ${caption.final ? "text-slate-200" : "text-slate-400"}`}>
+            {caption.text.length > 90 ? "…" + caption.text.slice(-90) : caption.text}
           </span>
         </div>
       )}

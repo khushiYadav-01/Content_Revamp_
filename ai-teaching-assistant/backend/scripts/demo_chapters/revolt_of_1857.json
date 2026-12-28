@@ -1,0 +1,1304 @@
+{
+ "subject": "Modern History (SSC CGL)",
+ "chapter": "Revolt of 1857",
+ "topics": [
+  {
+   "topic_id": "r1857-causes",
+   "topic_text": "Causes of the Revolt",
+   "aliases": [
+    "causes of the revolt",
+    "causes of 1857",
+    "vidroh ke karan",
+    "kranti ke karan",
+    "1857 ke karan",
+    "विद्रोह के कारण",
+    "क्रांति के कारण",
+    "1857 के कारण"
+   ],
+   "summary": "Political, economic, social-religious and military grievances built up; the greased cartridge set it off.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "flow",
+      "title": "Four kinds of causes",
+      "caption": "Anger had been building for a hundred years, on four fronts.",
+      "triggers": [
+       "char karan",
+       "four causes",
+       "चार कारण",
+       "asantosh",
+       "असंतोष",
+       "naraz",
+       "नाराज"
+      ],
+      "data": {
+       "steps": [
+        {
+         "title": "Political",
+         "detail": "Doctrine of Lapse, annexation of Awadh"
+        },
+        {
+         "title": "Economic",
+         "detail": "Heavy land revenue, ruin of artisans"
+        },
+        {
+         "title": "Social and religious",
+         "detail": "Reforms and missionaries seen as interference"
+        },
+        {
+         "title": "Military",
+         "detail": "Low pay, overseas service, greased cartridges"
+        }
+       ]
+      },
+      "parts": [
+       [
+        "rajnitik",
+        "rajneetik",
+        "राजनीतिक",
+        "राजनैतिक"
+       ],
+       [
+        "aarthik",
+        "arthik",
+        "आर्थिक",
+        "lagaan",
+        "लगान",
+        "kisan",
+        "किसान"
+       ],
+       [
+        "samajik",
+        "dharmik",
+        "सामाजिक",
+        "धार्मिक",
+        "social"
+       ],
+       [
+        "sainik",
+        "सैनिक",
+        "tankhwah",
+        "तनख्वाह",
+        "fauj mein"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "compare",
+      "title": "Doctrine of Lapse: states taken over",
+      "caption": "Lord Dalhousie annexed states that had no natural heir.",
+      "triggers": [
+       "doctrine of lapse",
+       "dalhousie",
+       "hadap niti",
+       "हड़प नीति",
+       "डलहौजी",
+       "डॉक्ट्रिन ऑफ लैप्स",
+       "god liya",
+       "गोद"
+      ],
+      "data": {
+       "columns": [
+        "State",
+        "Year",
+        "Remember"
+       ],
+       "rows": [
+        [
+         "Satara",
+         "1848",
+         "First state annexed under the doctrine"
+        ],
+        [
+         "Sambalpur",
+         "1849",
+         "In present-day Odisha"
+        ],
+        [
+         "Jhansi",
+         "1853",
+         "Rani Lakshmibai's adopted son was not recognised"
+        ],
+        [
+         "Nagpur",
+         "1854",
+         "Bhonsle kingdom"
+        ],
+        [
+         "Awadh",
+         "1856",
+         "Annexed for 'misgovernment', not by lapse"
+        ]
+       ]
+      },
+      "parts": [
+       [
+        "सतारा",
+        "1848"
+       ],
+       [
+        "संबलपुर",
+        "1849"
+       ],
+       [
+        "झांसी",
+        "1853"
+       ],
+       [
+        "नागपुर",
+        "1854"
+       ],
+       [
+        "अवध",
+        "oudh",
+        "avadh",
+        "kushasan",
+        "कुशासन",
+        "wajid ali shah",
+        "वाजिद अली शाह"
+       ]
+      ]
+     },
+     {
+      "id": "b3",
+      "type": "key_facts",
+      "title": "Social and military grievances",
+      "caption": "Each of these is a direct one-mark question.",
+      "triggers": [
+       "grievances",
+       "shikayat",
+       "शिकायत",
+       "sudhar",
+       "सुधार",
+       "kanoon",
+       "कानून"
+      ],
+      "data": {
+       "points": [
+        "Sati was abolished in 1829 and the Widow Remarriage Act came in 1856; many saw this as interference in religion.",
+        "The Religious Disabilities Act of 1850 let a convert inherit ancestral property.",
+        "The General Service Enlistment Act of 1856 made new recruits serve overseas if ordered.",
+        "Indian sepoys were paid less than British soldiers and could not rise above Subedar."
+       ]
+      },
+      "parts": [
+       [
+        "sati",
+        "सती",
+        "widow remarriage",
+        "vidhwa",
+        "विधवा"
+       ],
+       [
+        "religious disabilities",
+        "1850",
+        "dharm parivartan",
+        "धर्म परिवर्तन",
+        "missionary",
+        "मिशनरी"
+       ],
+       [
+        "general service",
+        "enlistment",
+        "samudra paar",
+        "समुद्र पार",
+        "overseas"
+       ],
+       [
+        "vetan",
+        "वेतन",
+        "salary",
+        "सैलरी",
+        "subedar",
+        "सूबेदार"
+       ]
+      ]
+     },
+     {
+      "id": "b4",
+      "type": "key_facts",
+      "title": "The immediate cause",
+      "caption": "The spark that set off the revolt.",
+      "triggers": [
+       "immediate cause",
+       "tatkalik karan",
+       "तात्कालिक कारण",
+       "tatkaleen",
+       "तात्कालीन",
+       "chingari",
+       "चिंगारी"
+      ],
+      "data": {
+       "points": [
+        "The new Enfield rifle was brought into the army in 1857.",
+        "Its cartridges were said to be greased with the fat of cows and pigs.",
+        "The cartridge had to be bitten open, which offended both Hindu and Muslim sepoys.",
+        "Lord Canning was the Governor-General when the revolt broke out."
+       ]
+      },
+      "parts": [
+       [
+        "enfield",
+        "एनफील्ड",
+        "nayi rifle"
+       ],
+       [
+        "cartridge",
+        "kartoos",
+        "कारतूस",
+        "charbi",
+        "चर्बी",
+        "कार्ट्रिज"
+       ],
+       [
+        "daant",
+        "दांत",
+        "gaay",
+        "गाय",
+        "suar",
+        "सूअर"
+       ],
+       [
+        "canning",
+        "कैनिंग",
+        "governor general",
+        "गवर्नर जनरल"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "topic_id": "r1857-outbreak",
+   "topic_text": "Beginning and spread",
+   "aliases": [
+    "beginning of the revolt",
+    "outbreak of the revolt",
+    "spread of the revolt",
+    "vidroh ki shuruaat",
+    "kranti ki shuruaat",
+    "विद्रोह की शुरुआत",
+    "क्रांति की शुरुआत",
+    "विद्रोह का प्रसार"
+   ],
+   "summary": "From Barrackpore in March to Meerut and Delhi in May 1857, and its end by 1859.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "map",
+      "title": "Where it began",
+      "caption": "From a cantonment near Calcutta to the Red Fort in two months.",
+      "triggers": [
+       "kahan se shuru",
+       "कहां से शुरू",
+       "chhavni",
+       "छावनी",
+       "cantonment",
+       "कैंटोनमेंट",
+       "lal qila",
+       "लाल किला"
+      ],
+      "data": {
+       "places": [
+        {
+         "name": "Barrackpore",
+         "lat": 22.76,
+         "lng": 88.37,
+         "note": "Mangal Pandey, 29 March 1857"
+        },
+        {
+         "name": "Meerut",
+         "lat": 28.98,
+         "lng": 77.71,
+         "note": "Revolt began, 10 May 1857"
+        },
+        {
+         "name": "Delhi",
+         "lat": 28.61,
+         "lng": 77.21,
+         "note": "Captured on 11 May 1857"
+        }
+       ]
+      },
+      "parts": [
+       [
+        "बैरकपुर",
+        "barrackpur",
+        "mangal pandey",
+        "मंगल पांडे",
+        "मंगल पांडेय"
+       ],
+       [
+        "मेरठ",
+        "merath"
+       ],
+       [
+        "दिल्ली",
+        "dilli"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "timeline",
+      "title": "How it unfolded",
+      "caption": "Dates are asked directly; note the order.",
+      "triggers": [
+       "kab kya hua",
+       "कब क्या हुआ",
+       "ghatnakram",
+       "घटनाक्रम",
+       "tareekh",
+       "तारीख",
+       "dates"
+      ],
+      "data": {
+       "events": [
+        {
+         "label": "29 Mar 1857",
+         "title": "Barrackpore",
+         "detail": "Mangal Pandey fires on his officers"
+        },
+        {
+         "label": "8 Apr 1857",
+         "title": "Mangal Pandey hanged",
+         "detail": "34th Native Infantry disbanded"
+        },
+        {
+         "label": "10 May 1857",
+         "title": "Meerut",
+         "detail": "Sepoys revolt and march to Delhi"
+        },
+        {
+         "label": "11 May 1857",
+         "title": "Delhi captured",
+         "detail": "Bahadur Shah Zafar proclaimed emperor"
+        },
+        {
+         "label": "Sep 1857",
+         "title": "Delhi retaken",
+         "detail": "Bahadur Shah arrested"
+        },
+        {
+         "label": "Jun 1858",
+         "title": "Rani Lakshmibai dies",
+         "detail": "Fighting at Gwalior"
+        },
+        {
+         "label": "Apr 1859",
+         "title": "Tantia Tope hanged",
+         "detail": "The revolt is over"
+        }
+       ]
+      },
+      "parts": [
+       [
+        "29 march",
+        "29 मार्च"
+       ],
+       [
+        "8 april",
+        "8 अप्रैल",
+        "phansi",
+        "फांसी"
+       ],
+       [
+        "10 may",
+        "10 मई",
+        "das may"
+       ],
+       [
+        "11 may",
+        "11 मई",
+        "bahadur shah",
+        "बहादुर शाह",
+        "zafar",
+        "जफर"
+       ],
+       [
+        "september 1857",
+        "सितंबर 1857",
+        "wapas le li",
+        "recapture"
+       ],
+       [
+        "june 1858",
+        "जून 1858",
+        "gwalior",
+        "ग्वालियर"
+       ],
+       [
+        "1859",
+        "april 1859",
+        "अप्रैल 1859"
+       ]
+      ]
+     },
+     {
+      "id": "b3",
+      "type": "key_facts",
+      "title": "Remember for the exam",
+      "caption": "",
+      "triggers": [
+       "native infantry",
+       "नेटिव इन्फेंट्री",
+       "regiment",
+       "रेजिमेंट",
+       "samrat",
+       "सम्राट"
+      ],
+      "data": {
+       "points": [
+        "Mangal Pandey belonged to the 34th Native Infantry at Barrackpore.",
+        "The revolt began at Meerut on 10 May 1857.",
+        "Bahadur Shah II (Zafar) was declared the Emperor of Hindustan.",
+        "General Bakht Khan led the rebel troops in Delhi."
+       ]
+      },
+      "parts": [
+       [
+        "34th",
+        "34वीं",
+        "34"
+       ],
+       [
+        "ravivar",
+        "रविवार",
+        "sunday"
+       ],
+       [
+        "shahenshah",
+        "शहंशाह",
+        "badshah",
+        "बादशाह",
+        "emperor"
+       ],
+       [
+        "bakht khan",
+        "बख्त खान",
+        "बख़्त ख़ान"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "topic_id": "r1857-centres",
+   "topic_text": "Centres and leaders",
+   "aliases": [
+    "centres and leaders",
+    "centres of the revolt",
+    "leaders of the revolt",
+    "pramukh kendra",
+    "vidroh ke kendra",
+    "प्रमुख केंद्र",
+    "विद्रोह के केंद्र",
+    "विद्रोह के नेता"
+   ],
+   "summary": "Each centre had its own leader, and a British officer who put it down.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "map",
+      "title": "Centres of the revolt",
+      "caption": "Almost all the centres lie in north and central India.",
+      "triggers": [
+       "kendra",
+       "केंद्र",
+       "netritva",
+       "नेतृत्व",
+       "lead kiya",
+       "लीड किया",
+       "centre"
+      ],
+      "data": {
+       "places": [
+        {
+         "name": "Delhi",
+         "lat": 28.61,
+         "lng": 77.21,
+         "note": "Bahadur Shah II, Bakht Khan"
+        },
+        {
+         "name": "Kanpur",
+         "lat": 26.45,
+         "lng": 80.33,
+         "note": "Nana Saheb, Tantia Tope"
+        },
+        {
+         "name": "Lucknow",
+         "lat": 26.85,
+         "lng": 80.95,
+         "note": "Begum Hazrat Mahal"
+        },
+        {
+         "name": "Jhansi",
+         "lat": 25.45,
+         "lng": 78.57,
+         "note": "Rani Lakshmibai"
+        },
+        {
+         "name": "Bareilly",
+         "lat": 28.37,
+         "lng": 79.43,
+         "note": "Khan Bahadur Khan"
+        },
+        {
+         "name": "Jagdishpur",
+         "lat": 25.47,
+         "lng": 84.42,
+         "note": "Kunwar Singh (Bihar)"
+        },
+        {
+         "name": "Faizabad",
+         "lat": 26.77,
+         "lng": 82.14,
+         "note": "Maulvi Ahmadullah"
+        }
+       ]
+      },
+      "parts": [
+       [
+        "दिल्ली",
+        "dilli",
+        "bahadur shah",
+        "बहादुर शाह",
+        "bakht khan",
+        "बख्त खान"
+       ],
+       [
+        "कानपुर",
+        "nana saheb",
+        "नाना साहेब",
+        "नाना साहब",
+        "tantia tope",
+        "तात्या टोपे"
+       ],
+       [
+        "लखनऊ",
+        "hazrat mahal",
+        "हजरत महल",
+        "हज़रत महल"
+       ],
+       [
+        "झांसी",
+        "lakshmibai",
+        "लक्ष्मीबाई",
+        "laxmibai"
+       ],
+       [
+        "बरेली",
+        "khan bahadur",
+        "खान बहादुर"
+       ],
+       [
+        "जगदीशपुर",
+        "kunwar singh",
+        "कुंवर सिंह",
+        "bihar",
+        "बिहार",
+        "arrah"
+       ],
+       [
+        "फैजाबाद",
+        "ahmadullah",
+        "अहमदुल्लाह",
+        "maulvi",
+        "मौलवी"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "compare",
+      "title": "Who led, and who suppressed it",
+      "caption": "Match the centre, its leader and the British officer.",
+      "triggers": [
+       "daman",
+       "दमन",
+       "dabaya",
+       "दबाया",
+       "suppress",
+       "kuchal",
+       "कुचल",
+       "british officer"
+      ],
+      "data": {
+       "columns": [
+        "Centre",
+        "Leader",
+        "Suppressed by"
+       ],
+       "rows": [
+        [
+         "Delhi",
+         "Bahadur Shah II, Bakht Khan",
+         "John Nicholson, Hudson"
+        ],
+        [
+         "Kanpur",
+         "Nana Saheb, Tantia Tope",
+         "Colin Campbell"
+        ],
+        [
+         "Lucknow",
+         "Begum Hazrat Mahal",
+         "Colin Campbell"
+        ],
+        [
+         "Jhansi",
+         "Rani Lakshmibai",
+         "Hugh Rose"
+        ],
+        [
+         "Bareilly",
+         "Khan Bahadur Khan",
+         "Colin Campbell"
+        ],
+        [
+         "Jagdishpur",
+         "Kunwar Singh",
+         "William Taylor, Vincent Eyre"
+        ]
+       ]
+      },
+      "parts": [
+       [
+        "nicholson",
+        "निकोलसन",
+        "hudson",
+        "हडसन"
+       ],
+       [
+        "campbell",
+        "कैंपबेल",
+        "कैम्पबेल"
+       ],
+       [
+        "henry lawrence",
+        "हेनरी लॉरेंस"
+       ],
+       [
+        "hugh rose",
+        "ह्यू रोज",
+        "ह्यूरोज"
+       ],
+       [],
+       [
+        "william taylor",
+        "vincent eyre",
+        "टेलर"
+       ]
+      ]
+     },
+     {
+      "id": "b3",
+      "type": "key_facts",
+      "title": "Know the leaders",
+      "caption": "",
+      "triggers": [
+       "asli naam",
+       "असली नाम",
+       "real name",
+       "bachpan",
+       "बचपन",
+       "dattak",
+       "दत्तक"
+      ],
+      "data": {
+       "points": [
+        "Nana Saheb was the adopted son of Peshwa Baji Rao II; the British stopped his pension.",
+        "Tantia Tope's real name was Ramchandra Pandurang.",
+        "Rani Lakshmibai's childhood name was Manikarnika (Manu).",
+        "Begum Hazrat Mahal declared her son Birjis Qadr the Nawab of Awadh.",
+        "Kunwar Singh was about 80 years old when he led the revolt in Bihar."
+       ]
+      },
+      "parts": [
+       [
+        "peshwa",
+        "पेशवा",
+        "baji rao",
+        "बाजीराव",
+        "pension",
+        "पेंशन"
+       ],
+       [
+        "ramchandra pandurang",
+        "रामचंद्र पांडुरंग",
+        "pandurang",
+        "1859",
+        "phansi",
+        "फांसी"
+       ],
+       [
+        "manikarnika",
+        "मणिकर्णिका",
+        "manu",
+        "मनु"
+       ],
+       [
+        "birjis qadr",
+        "बिरजिस कद्र",
+        "birjis",
+        "बिरजिस"
+       ],
+       [
+        "80 saal",
+        "80 साल",
+        "80 years",
+        "boodhe",
+        "बूढ़े"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "topic_id": "r1857-failure",
+   "topic_text": "Causes of failure",
+   "aliases": [
+    "causes of failure",
+    "failure of the revolt",
+    "asafalta ke karan",
+    "vifalta ke karan",
+    "fail kyun hua",
+    "haar kyun gaye",
+    "asafal kyun",
+    "असफलता के कारण",
+    "विफलता के कारण",
+    "असफल क्यों",
+    "फेल क्यों",
+    "हार क्यों गए"
+   ],
+   "summary": "Limited spread, no common leadership, and better British resources.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "key_facts",
+      "title": "Why the revolt failed",
+      "caption": "A favourite descriptive and one-liner question.",
+      "triggers": [
+       "asafal",
+       "असफल",
+       "vifal",
+       "विफल",
+       "kamzori",
+       "कमजोरी",
+       "weakness",
+       "haar"
+      ],
+      "data": {
+       "points": [
+        "It did not spread across the country: the south, Punjab and Bengal stayed largely quiet.",
+        "There was no single leader and no common plan.",
+        "Many Indian rulers and the educated middle class did not support it.",
+        "The British had better weapons, the telegraph and the railways.",
+        "The rebels had no clear picture of what would replace British rule."
+       ]
+      },
+      "parts": [
+       [
+        "dakshin",
+        "दक्षिण",
+        "south india",
+        "साउथ",
+        "poore desh",
+        "पूरे देश"
+       ],
+       [
+        "ek neta",
+        "एक नेता",
+        "common plan",
+        "yojana",
+        "योजना",
+        "leadership",
+        "लीडरशिप"
+       ],
+       [
+        "middle class",
+        "मिडिल क्लास",
+        "madhyam varg",
+        "मध्यम वर्ग",
+        "padhe likhe",
+        "शिक्षित"
+       ],
+       [
+        "telegraph",
+        "टेलीग्राफ",
+        "railway",
+        "रेलवे",
+        "hathiyar",
+        "हथियार"
+       ],
+       [
+        "vision",
+        "विजन",
+        "bhavishya",
+        "भविष्य",
+        "lakshya",
+        "लक्ष्य"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "compare",
+      "title": "Who did not join",
+      "caption": "Several rulers actively helped the British.",
+      "triggers": [
+       "saath nahi diya",
+       "साथ नहीं दिया",
+       "wafadar",
+       "वफादार",
+       "loyal",
+       "लॉयल",
+       "angrezon ka saath",
+       "अंग्रेजों का साथ"
+      ],
+      "data": {
+       "columns": [
+        "Ruler or group",
+        "Region",
+        "Stand"
+       ],
+       "rows": [
+        [
+         "Scindia",
+         "Gwalior",
+         "Supported the British"
+        ],
+        [
+         "Nizam",
+         "Hyderabad",
+         "Supported the British"
+        ],
+        [
+         "Sikh rulers",
+         "Patiala, Jind, Nabha",
+         "Supported the British"
+        ],
+        [
+         "Gurkhas",
+         "Nepal",
+         "Fought for the British"
+        ],
+        [
+         "Holkar",
+         "Indore",
+         "Stayed loyal"
+        ]
+       ]
+      },
+      "parts": [
+       [
+        "सिंधिया",
+        "scindia",
+        "sindhia"
+       ],
+       [
+        "निजाम",
+        "hyderabad",
+        "हैदराबाद"
+       ],
+       [
+        "sikh",
+        "सिख",
+        "patiala",
+        "पटियाला"
+       ],
+       [
+        "gurkha",
+        "गोरखा",
+        "gorkha",
+        "nepal",
+        "नेपाल"
+       ],
+       [
+        "होल्कर",
+        "indore",
+        "इंदौर"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "topic_id": "r1857-results",
+   "topic_text": "Results of the revolt",
+   "aliases": [
+    "results of the revolt",
+    "consequences of the revolt",
+    "vidroh ke parinaam",
+    "parinaam",
+    "kranti ke parinaam",
+    "विद्रोह के परिणाम",
+    "परिणाम",
+    "क्रांति के परिणाम"
+   ],
+   "summary": "Company rule ended; India came under the British Crown through the Act of 1858.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "flow",
+      "title": "From Company to Crown",
+      "caption": "The biggest change: who ruled India.",
+      "triggers": [
+       "shasan",
+       "शासन",
+       "satta",
+       "सत्ता",
+       "transfer of power",
+       "khatam",
+       "खत्म"
+      ],
+      "data": {
+       "steps": [
+        {
+         "title": "East India Company",
+         "detail": "Its rule ended in 1858"
+        },
+        {
+         "title": "Government of India Act 1858",
+         "detail": "Passed by the British Parliament"
+        },
+        {
+         "title": "British Crown",
+         "detail": "Queen Victoria took over the government"
+        },
+        {
+         "title": "Secretary of State",
+         "detail": "With a 15-member Council of India"
+        }
+       ]
+      },
+      "parts": [
+       [
+        "company",
+        "कंपनी",
+        "ईस्ट इंडिया"
+       ],
+       [
+        "government of india act",
+        "गवर्नमेंट ऑफ इंडिया एक्ट",
+        "act 1858",
+        "adhiniyam",
+        "अधिनियम",
+        "parliament",
+        "संसद"
+       ],
+       [
+        "crown",
+        "क्राउन",
+        "taj",
+        "ताज",
+        "british sarkar"
+       ],
+       [
+        "bharat sachiv",
+        "भारत सचिव",
+        "सेक्रेटरी ऑफ स्टेट",
+        "15 member",
+        "15 सदस्य"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "compare",
+      "title": "Before and after 1858",
+      "caption": "Compare the two columns for match-the-following questions.",
+      "triggers": [
+       "pehle aur baad",
+       "पहले और बाद",
+       "badlav",
+       "बदलाव",
+       "changes",
+       "badal gaya",
+       "बदल गया"
+      ],
+      "data": {
+       "columns": [
+        "Feature",
+        "Before",
+        "After"
+       ],
+       "rows": [
+        [
+         "Ruler",
+         "East India Company",
+         "British Crown"
+        ],
+        [
+         "Head in India",
+         "Governor-General",
+         "Viceroy (Lord Canning was the first)"
+        ],
+        [
+         "Control in London",
+         "Board of Control, Court of Directors",
+         "Secretary of State for India"
+        ],
+        [
+         "Policy on states",
+         "Doctrine of Lapse",
+         "No more annexation"
+        ],
+        [
+         "Army",
+         "More Indian soldiers",
+         "More Europeans (Peel Commission)"
+        ]
+       ]
+      },
+      "parts": [
+       [
+        "shasak",
+        "शासक"
+       ],
+       [
+        "viceroy",
+        "वायसराय",
+        "वाइसराय",
+        "governor general",
+        "गवर्नर जनरल"
+       ],
+       [
+        "board of control",
+        "court of directors",
+        "london",
+        "लंदन"
+       ],
+       [
+        "riyasat",
+        "रियासत",
+        "princely",
+        "doctrine of lapse",
+        "डॉक्ट्रिन ऑफ लैप्स",
+        "god lene",
+        "गोद"
+       ],
+       [
+        "sena",
+        "सेना",
+        "peel commission",
+        "पील कमीशन",
+        "पील"
+       ]
+      ]
+     },
+     {
+      "id": "b3",
+      "type": "key_facts",
+      "title": "Queen's Proclamation, 1858",
+      "caption": "Called the Magna Carta of the Indian people.",
+      "triggers": [
+       "proclamation",
+       "प्रोक्लेमेशन",
+       "ghoshna",
+       "घोषणा",
+       "queen victoria",
+       "महारानी विक्टोरिया",
+       "rani victoria",
+       "magna carta"
+      ],
+      "data": {
+       "points": [
+        "Read out by Lord Canning at Allahabad on 1 November 1858.",
+        "It promised that no more Indian states would be annexed.",
+        "It promised freedom of religion and equal treatment under the law.",
+        "Bahadur Shah Zafar was exiled to Rangoon, where he died in 1862."
+       ]
+      },
+      "parts": [
+       [
+        "allahabad",
+        "इलाहाबाद",
+        "1 november",
+        "1 नवंबर",
+        "prayagraj"
+       ],
+       [
+        "vaada",
+        "वादा",
+        "promise"
+       ],
+       [
+        "freedom of religion",
+        "dharmik swatantrata",
+        "धार्मिक स्वतंत्रता",
+        "barabari",
+        "बराबरी"
+       ],
+       [
+        "rangoon",
+        "रंगून",
+        "1862",
+        "burma",
+        "बर्मा",
+        "bahadur shah",
+        "बहादुर शाह",
+        "zafar"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "topic_id": "r1857-nature",
+   "topic_text": "Nature of the revolt",
+   "aliases": [
+    "nature of the revolt",
+    "vidroh ka swaroop",
+    "kranti ka swaroop",
+    "views of historians",
+    "itihaskaron ke vichar",
+    "विद्रोह का स्वरूप",
+    "क्रांति का स्वरूप",
+    "इतिहासकारों के विचार",
+    "इतिहासकारों के मत"
+   ],
+   "summary": "Mutiny, national rising or war of independence: historians disagree.",
+   "storyboard": {
+    "version": 2,
+    "beats": [
+     {
+      "id": "b1",
+      "type": "compare",
+      "title": "Who called it what",
+      "caption": "Match the person with the view.",
+      "triggers": [
+       "kisne kya kaha",
+       "किसने क्या कहा",
+       "naam diya",
+       "नाम दिया",
+       "itihaskar",
+       "इतिहासकार",
+       "historian",
+       "हिस्टोरियन"
+      ],
+      "data": {
+       "columns": [
+        "Person",
+        "View"
+       ],
+       "rows": [
+        [
+         "V. D. Savarkar",
+         "First War of Indian Independence"
+        ],
+        [
+         "John Lawrence, Seeley",
+         "A sepoy mutiny"
+        ],
+        [
+         "Benjamin Disraeli",
+         "A national rising"
+        ],
+        [
+         "R. C. Majumdar",
+         "Neither first, nor national, nor a war of independence"
+        ],
+        [
+         "S. N. Sen",
+         "Began as a fight for religion, ended as a war of independence"
+        ]
+       ]
+      },
+      "parts": [
+       [
+        "savarkar",
+        "सावरकर",
+        "pratham swatantrata sangram",
+        "प्रथम स्वतंत्रता संग्राम",
+        "first war of independence"
+       ],
+       [
+        "sepoy mutiny",
+        "सिपाही विद्रोह",
+        "sipahi vidroh",
+        "seeley",
+        "सीले",
+        "john lawrence"
+       ],
+       [
+        "disraeli",
+        "डिजरायली",
+        "national rising",
+        "rashtriya vidroh",
+        "राष्ट्रीय विद्रोह"
+       ],
+       [
+        "majumdar",
+        "मजूमदार",
+        "मजुमदार"
+       ],
+       [
+        "s n sen",
+        "surendra nath sen",
+        "सुरेंद्र नाथ सेन",
+        "एस एन सेन"
+       ]
+      ]
+     },
+     {
+      "id": "b2",
+      "type": "key_facts",
+      "title": "Books to remember",
+      "caption": "",
+      "triggers": [
+       "kitab",
+       "किताब",
+       "pustak",
+       "पुस्तक",
+       "book",
+       "बुक",
+       "lekhak",
+       "लेखक"
+      ],
+      "data": {
+       "points": [
+        "V. D. Savarkar's book 'The Indian War of Independence, 1857' came out in 1909.",
+        "S. N. Sen wrote 'Eighteen Fifty-Seven', the official history of the revolt.",
+        "British writers mostly called it the Sepoy Mutiny or the Great Rebellion."
+       ]
+      },
+      "parts": [
+       [
+        "1909",
+        "indian war of independence"
+       ],
+       [
+        "eighteen fifty seven",
+        "official history",
+        "ऑफिशियल"
+       ],
+       [
+        "great rebellion",
+        "ग्रेट रिबेलियन",
+        "mahan vidroh",
+        "महान विद्रोह"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

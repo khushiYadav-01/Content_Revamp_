@@ -28,6 +28,7 @@ from typing import Optional
 
 from app.live import matcher_v2
 from app.live.beats import beat_elements, compile_phrase, clean_keys
+from app.live.sounds import has_devanagari, phrase_sounds, same_word, sound, words_with_ends
 from app.live.matcher_v2 import (
     ChapterState, MatchResult,
     add_transcript_chunk, find_topic_announcement, match_window, set_topic,
@@ -98,6 +99,7 @@ class Follower:
     def __init__(self, state: ChapterState) -> None:
         self.state = state
         self._patterns: dict[str, object] = {}
+        self._sounds: dict[str, list] = {}
         self._entries: list[Entry] = []
         self._phrase_topics: dict[str, set[str]] = {}
 
@@ -121,6 +123,24 @@ class Follower:
         self._phrase_topics.setdefault(entry.phrase, set()).add(entry.topic_id)
         if entry.phrase not in self._patterns:
             self._patterns[entry.phrase] = compile_phrase(entry.phrase)
+            if not has_devanagari(entry.phrase):
+                # English-spelt phrase: also recognise it when the transcript has it in Devanagari
+                self._sounds[entry.phrase] = phrase_sounds(entry.phrase)
+
+    def _heard_by_sound(self, tail: str) -> dict[str, int]:
+        """{phrase: end offset} for English-spelt phrases spoken in Devanagari ("लोथल" → "lothal")."""
+        if not has_devanagari(tail):
+            return {}
+        words = words_with_ends(tail)
+        keys  = [sound(w) if has_devanagari(w) else None for w, _ in words]
+        found: dict[str, int] = {}
+        for phrase, want in self._sounds.items():
+            n = len(want)
+            for i in range(len(words) - n + 1):
+                got = keys[i:i + n]
+                if all(g is not None and same_word(g, w) for g, w in zip(got, want)):
+                    found[phrase] = words[i + n - 1][1]
+        return found
 
     def reset(self) -> None:
         self._recent.clear()
@@ -139,9 +159,30 @@ class Follower:
                 best[e.phrase] = max(best.get(e.phrase, 0), e.weight)
         return sum(best.values())
 
-    def _evidence_switch(self) -> Optional[str]:
+    def _spoken_now(self, hits: list[tuple[Entry, int]]) -> dict[str, int]:
+        """Evidence per topic inside the piece of speech being heard right now."""
+        words: dict[tuple[str, int], int] = {}
+        for e, end in hits:
+            if self._phrase_topics[e.phrase] == {e.topic_id}:
+                words[(e.topic_id, end)] = max(words.get((e.topic_id, end), 0), e.weight)
+        totals: dict[str, int] = {}
+        for (topic_id, _), weight in words.items():
+            totals[topic_id] = totals.get(topic_id, 0) + weight
+        return totals
+
+    def _evidence_switch(self, hits: list[tuple[Entry, int]]) -> Optional[str]:
         """The topic the teacher has clearly moved to, if any."""
         current = self.state.current_topic_id
+
+        # A sentence that is plainly about another topic switches at once, whatever was said before it.
+        now = self._spoken_now(hits)
+        others = {t: n for t, n in now.items() if t != current}
+        if others:
+            best = max(others, key=others.get)
+            if others[best] >= SWITCH_SCORE and others[best] > now.get(current, 0):
+                return best
+
+        # Otherwise: evidence gathered over the last few sentences.
         scores = {t["topic_id"]: self._score(t["topic_id"])
                   for t in self.state.metadata if t["topic_id"] != current}
         if not scores:
@@ -176,18 +217,23 @@ class Follower:
         # 2. What was said (after anything already acted on).
         tail = text[self._consumed:]
         hits: list[tuple[Entry, int]] = []
+        by_sound = self._heard_by_sound(tail)
+        spoken: dict[tuple[str, int], str] = {}
         for entry in self._entries:
-            last = -1
+            last = by_sound.get(entry.phrase, -1)
             for m in self._patterns[entry.phrase].finditer(tail):
-                last = m.end()
+                last = max(last, m.end())
             if last >= 0:
                 hits.append((entry, last))
-                self._recent[entry.phrase] = now
+                # One spoken word is one piece of evidence, even when it matches two
+                # spellings of the same name ("हड़प्पा" and, by sound, "harappa").
+                if spoken.setdefault((entry.topic_id, last), entry.phrase) == entry.phrase:
+                    self._recent[entry.phrase] = now
         self._recent = {p: t for p, t in self._recent.items() if now - t <= EVIDENCE_WINDOW_SECONDS}
 
         # 3. No announcement, but the talk has clearly moved to another topic.
         if not self._announced:
-            target = self._evidence_switch()
+            target = self._evidence_switch(hits)
             if target:
                 events.append(Event("show", result=set_topic(state, target, "evidence")))
                 self._consumed = len(text)       # these words have done their job

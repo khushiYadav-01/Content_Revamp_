@@ -175,3 +175,67 @@ def test_ws_sends_reveals_and_tapping_a_beat_shows_all_of_it(monkeypatch):
         ws.send_json({"action": "force_beat", "beat_id": "b2"})
         assert ws.receive_json() == {"action": "reveal", "topic_id": SITES, "beat_id": "b2",
                                      "parts": [0, 1, 2, 3, 4], "latest": None}
+
+
+# ── names spoken in Hindi script ─────────────────────────────────────────────
+
+def test_sound_keys_match_names_across_scripts_but_not_ordinary_words():
+    from app.live.sounds import same_word, sound
+    same = [("लोथल", "lothal"), ("हड़प्पा", "harappa"), ("मोहनजोदड़ो", "mohenjodaro"), ("खेतड़ी", "khetri"),
+            ("मेसोपोटामिया", "mesopotamia"), ("शोर्तुगई", "shortughai"), ("बदख्शां", "badakhshan"), ("रावी", "ravi")]
+    different = [("तीन", "tin"), ("डरना", "drain"), ("कपड़ा", "copper"), ("सालों", "seals"), ("गली", "gold")]
+    assert all(same_word(sound(a), sound(b)) for a, b in same)
+    assert not any(same_word(sound(a), sound(b)) for a, b in different)
+
+
+def test_devanagari_transcript_reveals_elements_that_only_have_english_names(cls):
+    state, f = cls
+    assert say(f, "इनका व्यापार मेसोपोटामिया तक होता था")[0] == ("show", TRADE, None)
+    assert say(f, "गुजरात में लोथल का बंदरगाह था", now=2.0) == [("reveal", "b1", 0)]
+    assert say(f, "अफगानिस्तान में शोर्तुगई नाम की चौकी थी", now=4.0) == [("reveal", "b1", 2)]
+    assert say(f, "वहां तीन रास्ते थे", now=6.0) == []                 # "तीन" must not reveal the Tin row
+
+
+def test_one_word_matching_two_spellings_is_still_one_piece_of_evidence(cls):
+    state, f = cls
+    assert say(f, "हड़प्पा के लोग सिर्फ खेती नहीं करते थे") == []       # trigger "हड़प्पा" + "harappa" by sound
+    assert state.current_topic_id is None
+
+
+# ── demo chapters and the browser mic ────────────────────────────────────────
+
+def test_every_demo_chapter_is_a_valid_storyboard():
+    from app.live.beats import beat_elements
+    folder = Path(__file__).parent.parent / "scripts" / "demo_chapters"
+    files = list(folder.glob("*.json"))
+    assert files
+    for f in files:
+        chapter = json.loads(f.read_text(encoding="utf-8"))
+        for topic in chapter["topics"]:
+            raw = topic["storyboard"]
+            clean = normalize_storyboard(raw, set())
+            assert [b["data"] for b in clean["beats"]] == [b["data"] for b in raw["beats"]], (f.name, topic["topic_text"])
+            assert all(len(b["parts"]) == len(beat_elements(b)) for b in raw["beats"]), (f.name, topic["topic_text"])
+
+
+def test_ws_follows_speech_recognised_in_the_browser(monkeypatch):
+    import app.main as main
+    state = make_state()
+
+    async def load(subject, chapter_name):
+        return state
+
+    async def no_chapter(subject, chapter_name):
+        return None
+
+    monkeypatch.setattr(main, "load_chapter", load)
+    monkeypatch.setattr(main, "get_chapter_by_name", no_chapter)
+    monkeypatch.setattr(main, "create_transcriber", lambda: None)
+    monkeypatch.setattr(main, "FALLBACK_ASR", "browser")
+
+    with TestClient(main.app).websocket_connect("/ws/live/s1?subject=History&chapter_name=Demo") as ws:
+        assert ws.receive_json()["asr"] == "browser"
+        ws.send_json({"action": "speech", "text": "town planning", "final": False})      # interim result
+        assert ws.receive_json()["topic_id"] == TOWN
+        ws.send_json({"action": "speech", "text": "town planning mein drainage", "final": True})
+        assert ws.receive_json() == {"action": "reveal", "topic_id": TOWN, "beat_id": "b1", "parts": [2], "latest": 2}

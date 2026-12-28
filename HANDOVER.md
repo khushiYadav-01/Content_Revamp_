@@ -57,6 +57,31 @@ Notes:
 - The mic does nothing in demo mode (no speech-to-text there).
 - `http://localhost:5173/demo` shows a hand-written storyboard with no backend at all.
 
+## Full sample chapter: Revolt of 1857 (SSC CGL, Modern History)
+
+`backend/scripts/demo_chapters/revolt_of_1857.json` is a complete hand-written chapter: 6 topics,
+17 visuals (maps, timelines, tables, flows, key facts), with reveal words in Roman Hindi, Devanagari
+and English for every element. Add another chapter by dropping a JSON file of the same shape in that
+folder; the demo backend lists it automatically.
+
+In demo mode the **mic works** through the browser's own speech recognition (Chrome or Edge, Hindi):
+press Start class, then Start mic, and teach. The browser sends the audio to its vendor's speech
+service. This path has been tested with typed text and unit tests, **not with a real voice**.
+
+How well it follows, measured on two 60-sentence lectures written independently of the chapter
+(fed word by word, as speech-to-text would deliver them):
+
+| Lecture | Right topic on screen (Roman) | (Devanagari) |
+|---|---|---|
+| First (used to find and fix problems) | 46/60 before fixes, 54/60 after | 46/60 before, 53/60 after |
+| Second (never used for tuning; different order and style) | 48/60 | 50/60 |
+
+Typical lag is one sentence after the teacher moves to a new part. Most remaining misses are
+connective talk with no facts, and the teacher briefly recalling an earlier part.
+
+Lessons for writing chapters: do not use chapter-wide words ("sipahi", "rifle") as reveal words, and
+when a name matters in two topics list it in both, otherwise it pulls the board to the wrong one.
+
 ## Checks
 
 ```powershell

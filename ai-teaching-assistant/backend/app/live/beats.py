@@ -43,9 +43,10 @@ def clean_keys(keys) -> list[str]:
     out: list[str] = []
     for key in keys or []:
         key = " ".join(unicodedata.normalize("NFC", str(key)).lower().split())
-        variants = [key]
-        if "-" in key:
-            variants += [key.replace("-", ""), key.replace("-", " ")]
+        # "Ur (Mesopotamia)" → "ur", "mesopotamia"
+        variants = [v.strip() for v in re.split(r"[()]", key)] if "(" in key else [key]
+        variants += [f(v) for v in list(variants) if "-" in v
+                     for f in (lambda x: x.replace("-", ""), lambda x: x.replace("-", " "))]
         for v in variants:
             if len(v) >= 3 and v not in out:
                 out.append(v)
@@ -96,11 +97,13 @@ def compile_phrase(phrase: str) -> re.Pattern:
     Whole-word, case-insensitive match that also works for Devanagari.
 
     `\\b` is unreliable for Hindi because vowel signs (matras) are not word
-    characters, so lookarounds on `\\w` are used instead. Inner whitespace is
-    flexible so "indus  valley" still matches "indus valley".
+    characters, so the boundary is spelt out: no letter, digit or Devanagari
+    sign on either side ("सेन" must not match inside "सेना"). A Hindi plural
+    ending is allowed ("मुहर" matches "मुहरें"). Inner whitespace is flexible.
     """
     parts = [re.escape(p) for p in phrase.split()]
-    return re.compile(r"(?<!\w)" + r"\s+".join(parts) + r"(?!\w)", re.IGNORECASE)
+    plural = r"(?:ों|ें|ओं|एं)?" if re.search(r"[ऀ-ॿ]$", phrase) else ""
+    return re.compile(r"(?<![\wऀ-ॿ])" + r"\s+".join(parts) + plural + r"(?![\wऀ-ॿ])", re.IGNORECASE)
 
 
 def build_beat_index(storyboard: Optional[dict]) -> list[BeatTrigger]:

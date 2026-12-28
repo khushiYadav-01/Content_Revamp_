@@ -65,7 +65,7 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
   const [isConnected,     setIsConnected]     = useState(false);
   const [isReady,         setIsReady]         = useState(false);  // chapter loaded on server
   const [connectionError, setConnectionError] = useState(null);
-  const [asrMode,         setAsrMode]         = useState("chunk"); // "stream" | "chunk"
+  const [asrMode,         setAsrMode]         = useState("chunk"); // "stream" | "browser" | "chunk"
   const [liveCaption,     setLiveCaption]     = useState(null);    // {text, final}
   const wsRef        = useRef(null);
   const heartbeatRef = useRef(null);
@@ -99,7 +99,7 @@ export function useLiveClassSocket(sessionId, subject, chapterName) {
       switch (msg.action) {
         case "ready":
           setIsReady(true);
-          setAsrMode(msg.asr === "stream" ? "stream" : "chunk");
+          setAsrMode(["stream", "browser"].includes(msg.asr) ? msg.asr : "chunk");
           setTopicList(msg.topics || []);
           topicListRef.current = msg.topics || [];
           preloadImages(msg.topics || []);
