@@ -1,11 +1,18 @@
 {
- "subject": "Modern History (SSC CGL)",
- "chapter": "Revolt of 1857",
+ "subject": "History",
+ "chapter": "The Revolt of 1857",
+ "unit": "UNIT 3",
+ "source": "Topic List Sheet: History, 'The Revolt of 1857' (Major Causes, Leaders and Centers, Why It Failed, Consequences)",
  "topics": [
   {
    "topic_id": "r1857-causes",
-   "topic_text": "Causes of the Revolt",
+   "topic_text": "Major Causes",
    "aliases": [
+    "major causes",
+    "mukhya karan",
+    "pramukh karan",
+    "मुख्य कारण",
+    "प्रमुख कारण",
     "causes of the revolt",
     "causes of 1857",
     "vidroh ke karan",
@@ -273,9 +280,13 @@
    }
   },
   {
-   "topic_id": "r1857-outbreak",
-   "topic_text": "Beginning and spread",
+   "topic_id": "r1857-leaders",
+   "topic_text": "Leaders and Centers",
    "aliases": [
+    "leaders and centers",
+    "leaders and centres",
+    "neta aur kendra",
+    "नेता और केंद्र",
     "beginning of the revolt",
     "outbreak of the revolt",
     "spread of the revolt",
@@ -283,9 +294,17 @@
     "kranti ki shuruaat",
     "विद्रोह की शुरुआत",
     "क्रांति की शुरुआत",
-    "विद्रोह का प्रसार"
+    "विद्रोह का प्रसार",
+    "centres and leaders",
+    "centres of the revolt",
+    "leaders of the revolt",
+    "pramukh kendra",
+    "vidroh ke kendra",
+    "प्रमुख केंद्र",
+    "विद्रोह के केंद्र",
+    "विद्रोह के नेता"
    ],
-   "summary": "From Barrackpore in March to Meerut and Delhi in May 1857, and its end by 1859.",
+   "summary": "Where the revolt began, how it spread, who led each centre and who put it down.",
    "storyboard": {
     "version": 2,
     "beats": [
@@ -485,29 +504,9 @@
         "बख़्त ख़ान"
        ]
       ]
-     }
-    ]
-   }
-  },
-  {
-   "topic_id": "r1857-centres",
-   "topic_text": "Centres and leaders",
-   "aliases": [
-    "centres and leaders",
-    "centres of the revolt",
-    "leaders of the revolt",
-    "pramukh kendra",
-    "vidroh ke kendra",
-    "प्रमुख केंद्र",
-    "विद्रोह के केंद्र",
-    "विद्रोह के नेता"
-   ],
-   "summary": "Each centre had its own leader, and a British officer who put it down.",
-   "storyboard": {
-    "version": 2,
-    "beats": [
+     },
      {
-      "id": "b1",
+      "id": "b4",
       "type": "map",
       "title": "Centres of the revolt",
       "caption": "Almost all the centres lie in north and central India.",
@@ -618,7 +617,7 @@
       ]
      },
      {
-      "id": "b2",
+      "id": "b5",
       "type": "compare",
       "title": "Who led, and who suppressed it",
       "caption": "Match the centre, its leader and the British officer.",
@@ -701,7 +700,7 @@
       ]
      },
      {
-      "id": "b3",
+      "id": "b6",
       "type": "key_facts",
       "title": "Know the leaders",
       "caption": "",
@@ -766,8 +765,11 @@
   },
   {
    "topic_id": "r1857-failure",
-   "topic_text": "Causes of failure",
+   "topic_text": "Why It Failed",
    "aliases": [
+    "why it failed",
+    "kyun asafal raha",
+    "क्यों असफल रहा",
     "causes of failure",
     "failure of the revolt",
     "asafalta ke karan",
@@ -937,9 +939,13 @@
    }
   },
   {
-   "topic_id": "r1857-results",
-   "topic_text": "Results of the revolt",
+   "topic_id": "r1857-consequences",
+   "topic_text": "Consequences",
    "aliases": [
+    "consequences",
+    "nateeje",
+    "नतीजे",
+    "prabhav kya pada",
     "results of the revolt",
     "consequences of the revolt",
     "vidroh ke parinaam",
@@ -947,9 +953,18 @@
     "kranti ke parinaam",
     "विद्रोह के परिणाम",
     "परिणाम",
-    "क्रांति के परिणाम"
+    "क्रांति के परिणाम",
+    "nature of the revolt",
+    "vidroh ka swaroop",
+    "kranti ka swaroop",
+    "views of historians",
+    "itihaskaron ke vichar",
+    "विद्रोह का स्वरूप",
+    "क्रांति का स्वरूप",
+    "इतिहासकारों के विचार",
+    "इतिहासकारों के मत"
    ],
-   "summary": "Company rule ended; India came under the British Crown through the Act of 1858.",
+   "summary": "Company rule ended and the Crown took over; and how historians named the revolt.",
    "storyboard": {
     "version": 2,
     "beats": [
@@ -1156,30 +1171,9 @@
         "zafar"
        ]
       ]
-     }
-    ]
-   }
-  },
-  {
-   "topic_id": "r1857-nature",
-   "topic_text": "Nature of the revolt",
-   "aliases": [
-    "nature of the revolt",
-    "vidroh ka swaroop",
-    "kranti ka swaroop",
-    "views of historians",
-    "itihaskaron ke vichar",
-    "विद्रोह का स्वरूप",
-    "क्रांति का स्वरूप",
-    "इतिहासकारों के विचार",
-    "इतिहासकारों के मत"
-   ],
-   "summary": "Mutiny, national rising or war of independence: historians disagree.",
-   "storyboard": {
-    "version": 2,
-    "beats": [
+     },
      {
-      "id": "b1",
+      "id": "b4",
       "type": "compare",
       "title": "Who called it what",
       "caption": "Match the person with the view.",
@@ -1258,7 +1252,7 @@
       ]
      },
      {
-      "id": "b2",
+      "id": "b5",
       "type": "key_facts",
       "title": "Books to remember",
       "caption": "",

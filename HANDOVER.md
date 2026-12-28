@@ -57,12 +57,14 @@ Notes:
 - The mic does nothing in demo mode (no speech-to-text there).
 - `http://localhost:5173/demo` shows a hand-written storyboard with no backend at all.
 
-## Full sample chapter: Revolt of 1857 (SSC CGL, Modern History)
+## Full sample chapter: The Revolt of 1857
 
-`backend/scripts/demo_chapters/revolt_of_1857.json` is a complete hand-written chapter: 6 topics,
-17 visuals (maps, timelines, tables, flows, key facts), with reveal words in Roman Hindi, Devanagari
-and English for every element. Add another chapter by dropping a JSON file of the same shape in that
-folder; the demo backend lists it automatically.
+`backend/scripts/demo_chapters/revolt_of_1857.json` is a complete hand-written chapter. Its subject,
+chapter name and topics come from the official Topic List Sheet (History, UNIT 3, "The Revolt of
+1857"): **Major Causes, Leaders and Centers, Why It Failed, Consequences**. It has 17 visuals (maps,
+timelines, tables, flows, key facts), with reveal words in Roman Hindi, Devanagari and English for
+every element. Add another chapter by dropping a JSON file of the same shape in that folder; the
+demo backend lists it automatically.
 
 In demo mode the **mic works** through the browser's own speech recognition (Chrome or Edge, Hindi):
 press Start class, then Start mic, and teach. The browser sends the audio to its vendor's speech
@@ -73,11 +75,11 @@ How well it follows, measured on two 60-sentence lectures written independently 
 
 | Lecture | Right topic on screen (Roman) | (Devanagari) |
 |---|---|---|
-| First (used to find and fix problems) | 46/60 before fixes, 54/60 after | 46/60 before, 53/60 after |
-| Second (never used for tuning; different order and style) | 48/60 | 50/60 |
+| First (used to find and fix problems) | 55/60 | 55/60 |
+| Second (never used for tuning; different order and style) | 50/60 | 52/60 |
 
-Typical lag is one sentence after the teacher moves to a new part. Most remaining misses are
-connective talk with no facts, and the teacher briefly recalling an earlier part.
+The board usually arrives one sentence after the teacher moves to a new topic. Most remaining
+misses are connective talk with no facts, and the teacher briefly recalling an earlier topic.
 
 Lessons for writing chapters: do not use chapter-wide words ("sipahi", "rifle") as reveal words, and
 when a name matters in two topics list it in both, otherwise it pulls the board to the wrong one.

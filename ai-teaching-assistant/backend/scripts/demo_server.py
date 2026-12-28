@@ -83,7 +83,7 @@ async def subjects():
 
 @demo.get("/api/subjects/{subject}/chapters")
 async def chapters(subject: str):
-    return [{"id": c["chapter"], "name": c["chapter"], "unit": None, "ppt_url": None,
+    return [{"id": c["chapter"], "name": c["chapter"], "unit": c.get("unit"), "ppt_url": None,
              "topic_count": len(c["topics"]), "approved_assets": 0,
              "embeddings_ready": True, "ready": True}
             for c in CHAPTERS if c["subject"] == subject]
